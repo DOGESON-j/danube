@@ -1,0 +1,187 @@
+def blend(a, b, k):
+    h = clamp(0.5 + 0.5*(b - a)/k, 0, 1)
+    return b + (a - b)*h - k*h*(1 - h)
+
+def slab(x, y, z, a, b, c, r):
+    p, q, s = abs(x) - a + r, abs(y) - b + r, abs(z) - c + r
+    return sqrt(max(p, 0)**2 + max(q, 0)**2 + max(s, 0)**2) + min(max(p, q, s), 0) - r
+
+def pad(x, y, a, b, r):
+    p, q = abs(x) - a + r, abs(y) - b + r
+    return sqrt(max(p, 0)**2 + max(q, 0)**2) + min(max(p, q), 0) - r
+
+def both(a, b, k):
+    return -blend(-a, -b, k)
+
+def steering_wheel():
+    big = 182
+    def grip(b):
+        return exp(-((b - 0.62)/0.3)**2) + exp(-((b - pi + 0.62)/0.3)**2)
+    def tube(a, b):
+        w = 14.5 + 1.6*grip(b)
+        h = 16.5 + 1.3*grip(b)
+        inner = pi + 0.25
+        seam = 0.9*exp(-((a - inner)*w/0.7)**2)
+        pull = 0.22*exp(-abs(a - inner)*w/4)*cos(b*big/2.6)
+        joint = 0
+        for j in (0.18, 1.12, pi - 1.12, pi - 0.18, pi + 0.95, -0.95):
+            joint = joint + 0.8*exp(-((b - j)*big/0.6)**2)
+        r = 1 - (seam + pull + joint)/w
+        out = big + w*r*cos(a)
+        return out*cos(b), out*sin(b), h*r*sin(a)
+    rim = surface(tube, u=(0.05, 2*pi + 0.05), v=(-pi/2, 3*pi/2), error=0.06, step=9)
+    def stitch(i):
+        b = 2*pi*i/176
+        r = big - 14.6 - 1.6*grip(b)
+        s = sweep([(-2.2, 0, -0.5), (-1.2, 0.35, 0.35), (1.2, -0.35, 0.35), (2.2, 0, -0.5)], radius=0.36, error=0.03)
+        s.move((0, 0, 0), turn=90, axis="z")
+        s.move((0, 0, 0), turn=-90, axis="y")
+        s.move((r, 0, -4), turn=0)
+        s.move((0, 0, 0), turn=degrees(b), axis="z", about=(0, 0, 0))
+        return s
+    def bare(i):
+        b = 2*pi*i/176
+        return min(abs(sin(b/2)), abs(sin((b - pi)/2)), abs(sin((b - 4.60)/2)), abs(sin((b - 4.83)/2)))*2*big < 25 or min(abs(b - k) for k in (0.18, 1.12, pi - 1.12, pi - 0.18, pi + 0.95, 2*pi - 0.95))*big < 2.5
+    thread = group(*[stitch(i) for i in range(176) if not bare(i)])
+
+    def frame(x, y, z):
+        side = abs(x)
+        core = slab(x, y + 4, z + 14, 66 - 0.12*max(-y, 0), 54, 21, 16)
+        arm = slab(side - 116, y - 6 + 0.0011*(side - 60)**2, z + 5 + 0.0006*(170 - side)**2, 62, 21 - 0.05*(side - 60), 8, 6)
+        leg = slab(side - 17 - 0.05*(-y - 60), y + 112, z + 6, 7.5, 62, 6.5, 5)
+        d = blend(blend(core, arm, 16), leg, 14)
+        d = max(d, -both(pad(x, y + 3, 54, 45, 13.2), -8 - z, 2))
+        return max(d, -slab(side - 99, y - 6, z - 6, 23.5, 16.5, 7.5, 6))
+    spokes = solid(frame, low=(-186, -182, -44), high=(186, 62, 16), cell=1.7)
+
+    def lid(x, y, z):
+        d = both(pad(x, y + 3, 52.8, 43.8, 12), abs(z + 4 - 9*(1 - (x/56)**2)*(1 - ((y + 3)/48)**2)) - 9, 6)
+        return d + 0.8*exp(-((sqrt((x/38)**2 + ((y + 3)/29)**2) - 1)*30/1.1)**2)
+    cover = solid(lid, low=(-57, -52, -18), high=(57, 45, 19), cell=1, error=0.03)
+    badge = lathe([(0, 0)] + curve([(11, 0), (12, 0.5), (12, 1.6), (11, 2.1), (10, 1.6), (9.4, 1.2)], error=0.02) + [(0, 1.5)], error=0.02)
+    badge.move((0, -3, 13.4))
+
+    def pod():
+        spots = [(-11, 7), (-11, -7), (11, 7), (11, -7)]
+        def plate(x, y, z):
+            d = slab(x, y, z, 23, 16, 4, 3.4)
+            for sx, sy in spots:
+                d = max(d, -slab(x - sx, y - sy, z - 4, 8.4, 5.4, 3.5, 2.4))
+            return max(d, -slab(x, y, z - 4, 2.7, 9.4, 4, 1))
+        base = solid(plate, low=(-24.5, -17.5, -5.5), high=(24.5, 17.5, 5.5), cell=0.55)
+        def key(x, y, z):
+            d = slab(x, y, z, 7.9, 4.9, 3, 1.3) + 0.05*max(0, z)*(1 - (x/8)**2)
+            return d - 0.3*exp(-((sqrt(x*x + y*y) - 2)/0.35)**2)*where(z > 0, 1, 0)
+        keys = []
+        for sx, sy in spots:
+            k = solid(key, low=(-8.8, -5.8, -4), high=(8.8, 5.8, 4), cell=0.4)
+            k.move((sx, sy, 2.7))
+            keys.append(k)
+        def roll(a, x):
+            r = 7.6 - 0.45*(0.5 + 0.5*cos(a*26))**3 - 1.2*(abs(x)/2.3)**8
+            return x, r*cos(a), r*sin(a)
+        wheel = surface(roll, u=(0, 2*pi), v=(-2.3, 2.3), error=0.03)
+        wheel.free()
+        wheel.move((0, 0, -0.6))
+        return group(base=base, keys=group(*keys), wheel=wheel)
+    left = pod()
+    left.move((-99, 6, -2.5))
+    right = pod()
+    right.move((99, 6, -2.5))
+    nut = lathe([(0, -62), (17, -62), (19, -60), (19, -34), (0, -34)], error=0.03)
+    whole = group(rim=rim, thread=thread, spokes=spokes, cover=cover, badge=badge, left=left, right=right, nut=nut)
+    whole.mark("shaft", (0, 0, -62), facing=(0, 0, -1), up=(0, 1, 0))
+    return whole
+
+def column():
+    def shroud(x, y, z):
+        t = clamp((z + 190)/190, 0, 1)
+        d = slab(x, y + 6*t, z + 95, 58 - 14*t, 52 - 12*t, 95, 14)
+        d = max(d, -slab(x, y, z - 2, 24, 24, 9, 4))
+        return d + 1.1*exp(-((y + 8)/0.9)**2)
+    body = solid(shroud, low=(-62, -62, -195), high=(62, 58, 6), cell=1.6)
+    shaft = lathe([(0, -30), (12, -30), (12, 9), (11, 10), (0, 10)], error=0.03)
+    def stalk(side):
+        arm = sweep([(side*36, 8, -38), (side*70, 11, -36), (side*112, 16, -27), (side*150, 19, -18)], outline=circle(1, sides=40), scale=lambda t: 5 + 3.2*t**2 + 1.5*exp(-((t - 0.98)/0.06)**2) - 0.7*exp(-((t - 0.72)/0.006)**2) - 0.7*exp(-((t - 0.8)/0.006)**2), error=0.04)
+        return arm
+    a = stalk(-1)
+    b = stalk(1)
+    whole = group(body=body, shaft=shaft, left=a, right=b)
+    whole.mark("end", (0, 0, 10), facing=(0, 0, 1), up=(0, 1, 0))
+    whole.mark("foot", (0, 0, -150), facing=(0, 0, -1), up=(0, 1, 0))
+    return whole
+
+def dashboard():
+    def section(x):
+        k = exp(-(x/205)**8)
+        h = 82*k
+        crown = -16*(x/700)**2
+        away = 26*(x/700)**2
+        return [(x, y + away, z + crown) for y, z in [(470, 6), (330, 10 + 0.3*h), (180, 14 + 0.86*h), (90, 12 + h), (62, 6 + 0.98*h), (56, -2 + 0.92*h), (mix(58, 80, k), -9 + 0.86*h), (mix(62, 150, k), -20 + 0.62*h), (mix(66, 166, k), -40 + 0.2*h), (mix(68, 150, k), -66), (mix(66, 74, k), -84), (58, -94), (60, -110), (92, -190), (150, -300)]]
+    shape = [-700, -560, -420, -300, -250, -225, -205, -185, -160, -120, 0, 120, 160, 185, 205, 225, 250, 300, 420, 560, 700]
+    rows = []
+    for x in shape:
+        s = section(x)
+        rows.append(s)
+    return rows
+
+dash = surface(dashboard(), error=0.35)
+def vent_hole(x0, z0, w, h):
+    return lambda x, y, z: min(1 - ((x - x0)/w)**6 - ((z - z0)/h)**6, (150 - y)/40)
+vents = [(-430, -52), (330, -52), (560, -52)]
+for x0, z0 in vents:
+    dash.cut(vent_hole(x0, z0, 62, 27))
+dash.thicken(3)
+
+def vent():
+    def oval(a, w, h):
+        k = (abs(cos(a))**6 + abs(sin(a))**6)**(-1/6)
+        return w*k*cos(a), h*k*sin(a)
+    def sleeve(a, t):
+        r = 2.6*sin(pi*clamp(t*4, 0, 1))
+        x, z = oval(a, 61.6 + r - 5*t, 26.6 + r - 5*t)
+        return x, -4 + 74*max(0, t - 0.12), z
+    frame = surface(sleeve, u=(0, 2*pi), v=(0, 1), error=0.05)
+    frame.free()
+    slats = []
+    for i in range(4):
+        s = sweep([(-56.5, 14, -17 + i*11.3), (56.5, 14, -17 + i*11.3)], outline=[(1.1*sin(2*pi*k/40), 10*cos(2*pi*k/40)) for k in range(40)], smooth=False)
+        slats.append(s)
+    tab = solid(lambda x, y, z: slab(x, y, z, 7, 6, 3.4, 1.6) + 0.35*(0.5 + 0.5*cos(x*2.6))*where(y < 0, 1, 0), low=(-9, -8, -5), high=(9, 8, 5), cell=0.45)
+    tab.move((9, 3, 5.6))
+    back = sweep([(0, 60, 0), (0, 61, 0)], outline=[(b, a) for a, b in [oval(2*pi*k/64, 57, 22) for k in range(64)]], smooth=False)
+    return group(frame=frame, slats=group(*slats), tab=tab, back=back)
+for x0, z0 in vents:
+    v = vent()
+    v.move((x0, 66 + 26*(x0/700)**2, z0))
+
+def gauge(r):
+    ring = lathe(curve([(r - 4, -1), (r - 3.2, 5), (r - 1, 8), (r + 1.2, 6.5), (r + 1.8, -1)], error=0.02) + [(r - 4, -1)], error=0.04)
+    dial = lathe([(0, 0), (r - 3.4, 0), (r - 3.4, 1), (0, 1)], error=0.05)
+    ticks = []
+    for i in range(41):
+        a = radians(225 - i*6.75)
+        long = 8 if i % 5 == 0 else 4
+        t = sweep([(0, 0, 1), (0, 0, 1.5)], outline=[(-0.45, 0), (0.45, 0), (0.45, long), (-0.45, long)], smooth=False)
+        t.move((0, r - 6 - long, 0))
+        t.move((0, 0, 0), turn=degrees(a) - 90, axis="z", about=(0, 0, 0))
+        ticks.append(t)
+    def hand(x, y, z):
+        return max(abs(x) - (2.1 - 0.018*y), abs(y - r*0.32) - r*0.48, abs(z - 5) - 0.7)
+    needle = solid(hand, low=(-4, -r*0.3, 3), high=(4, r*0.9, 7), cell=0.5)
+    needle.move((0, 0, 0), turn=118, axis="z", about=(0, 0, 0))
+    cap = lathe([(0, 1)] + curve([(6, 1), (6, 6), (4.8, 7.6), (0, 8)], error=0.02), error=0.03)
+    g = group(ring=ring, dial=dial, ticks=group(*ticks), needle=needle, cap=cap)
+    g.mark("base", (0, 0, 0), facing=(0, 0, -1), up=(0, 1, 0))
+    return g
+dash.mark("speed", (60, 146, -24), facing=(0, -0.97, 0.24), up=(0, 0, 1))
+dash.mark("revs", (-60, 146, -24), facing=(0, -0.97, 0.24), up=(0, 0, 1))
+dash.mark("column", (0, 70, -92), facing=(0, -0.92, 0.39), up=(0, 0.39, 0.92))
+speed = gauge(41)
+speed.attach(dash.speed)
+revs = gauge(41)
+revs.attach(dash.revs)
+post = column()
+post.attach(dash.column, by="foot", sink=40)
+wheel = steering_wheel()
+wheel.attach(post.end, by="shaft", sink=10)

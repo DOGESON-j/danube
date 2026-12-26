@@ -1,0 +1,62 @@
+def leaf(i, long, wide, droop):
+    ripple = vary(0.6, 2.6, i, 1)
+    phase = vary(0, 6, i, 2)
+    lean = vary(-6, 6, i, 3)
+    def half(t):
+        return wide/2 * abs(sin(pi * t**0.86))**0.72 * (1 - 0.25*t*t)
+    def form(s, t):
+        a = radians(droop) * t
+        w = half(t)
+        away = abs(s) * w
+        lift = 0.22*away*(1 - 0.5*t) - 0.9*exp(-(away/1.6)**2) + ripple*sin(9*t + phase + 2*sign(s))*s*s
+        vein = 0.32 * abs(cos(pi*11*(t - 0.13*abs(s)**1.2)))**14 * clamp(away/4, 0, 1) * (1 - s*s)
+        up = lift - vein
+        x = s*w + lean*t*t
+        y = long*sin(a)/radians(droop) + up*sin(a)
+        z = -long*(1 - cos(a))/radians(droop) + up*cos(a)
+        return x, y, z
+    blade = surface(form, u=(-1, 1), v=(0, 1), error=0.12, thickness=0.55)
+    rib = sweep([form(0, t/12) for t in range(12)], radius=1.5, scale=lambda t: 1 - 0.8*t, error=0.05)
+    rib.move((0, 0, -0.9))
+    stalk = sweep([(0, -long*0.24, -9), (0, -long*0.12, -3), (0, 0, -1.2), (0, 16, -2.1)], radius=1.7, scale=lambda t: (1.35 - 0.35*sin(pi*t))*(1 - 0.75*clamp((t - 0.7)/0.3, 0, 1)**2), error=0.05)
+    whole = group(blade=blade, rib=rib, stalk=stalk)
+    whole.mark("base", (0, -long*0.24, -9), facing=(0, -1, -0.45), up=(0, 0, 1))
+    return whole
+
+def plant(seed, tall, count):
+    path = [(0, 0, 0), (3, -2, tall*0.25), (-4, 3, tall*0.55), (2, 6, tall*0.8), (5, 4, tall)]
+    s = sweep(path, radius=5.2, scale=lambda t: 1.15 - 0.62*t + 0.05*abs(sin(count*pi*t))**9, error=0.05)
+    s.swell(lambda x, y, z: 0.18*noise(x, y, z, 2.5))
+    scatter(lambda i: leaf(i + seed*50, mix(150, 82, i/count)*vary(0.88, 1.1, i, seed), mix(74, 40, i/count)*vary(0.9, 1.1, i, seed, 4), vary(34, 66, i, seed, 5)), along=s, count=count, start=0.2, end=0.97, turn=137.5, angle=lambda t: 72 - 42*t, wobble=9, sink=1.5)
+    bud = sweep([(0, 0, 0), (0, 0, 16), (2, 0, 38)], radius=2.6, scale=lambda t: (1 - t)**0.6*(0.8 + 0.7*sin(pi*t)) + 0.04, error=0.04)
+    bud.attach(s.end, sink=1)
+    return s
+
+wall = curve([(84, 0), (88, 14), (101, 90), (108, 140)], error=0.05)
+lip = curve([(108, 140), (113.5, 142), (114.5, 146), (115.5, 168), (113.5, 171.5), (109, 172.5), (105.5, 171), (104, 166)], error=0.04)
+inside = curve([(104, 166), (100, 130), (90, 60), (78, 16)], error=0.05)
+pot = lathe([(0, 3), (70, 3), (74, 0), (80, 0)] + wall + lip[1:] + inside[1:] + [(70, 12), (0, 12)], step=2.5)
+pot.swell(lambda x, y, z: 0.35*noise(x, y, z*4, 40) + 0.09*noise(x, y, z*2.5, 5) + 0.05*sin(z*1.9 + 0.8*noise(x, y, z, 30))*where(z > 20, 1, 0))
+for i in range(5):
+    a = vary(0, 2*pi, i, 21)
+    pot.push((115.5*cos(a), 115.5*sin(a), vary(168, 173, i, 22)), size=(vary(4, 9, i, 23), vary(4, 9, i, 24), 3), amount=-vary(0.8, 1.8, i, 25), edge=0.5, rough=0.5)
+
+soil = surface(lambda r, a: (r*cos(a), r*sin(a), 152 + 5*exp(-(r/30)**2) - 2*(r/100)**6 + 3*noise(r*cos(a), r*sin(a), 0, 26) + 1.7*noise(r*cos(a), r*sin(a), 5, 7)), u=(0, 101.5), v=(0, 2*pi), error=0.25, step=2.2)
+soil.move((0, 0, 0.001))
+soil.free()
+
+def crumb(i):
+    r = vary(1.1, 4.6, i, 31)**1.0
+    c = surface(lambda u, v: (r*cos(u)*sin(v), r*vary(0.6, 1, i, 32)*sin(u)*sin(v), r*vary(0.45, 0.9, i, 33)*cos(v)), u=(0, 2*pi), v=(0, pi), error=0.12)
+    c.swell(lambda x, y, z: r*0.3*noise(x + i*9, y, z, r*0.8))
+    c.mark("base", (0, 0, -r*0.3), facing=(0, 0, -1))
+    return c
+
+scatter(crumb, over=soil, count=260, spacing=3.4, sink=0.8, wobble=180, seed=4)
+soil.mark("middle", (0, 0, 156))
+rubber = plant(3, 330, 13)
+rubber.attach(soil.middle, sink=9)
+
+saucer = lathe([(0, -9), (92, -9)] + curve([(92, -9), (104, -7), (118, 9), (124, 16), (122, 17.5), (119, 16), (110, 3), (100, -1), (88, -1.5)], error=0.04) + [(0, -1.5)], step=3)
+saucer.swell(lambda x, y, z: 0.25*noise(x, y, z*3, 30))
+saucer.move((3, -2, 1.5))

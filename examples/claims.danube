@@ -1,0 +1,9 @@
+table = sweep([(0, 0, 700), (0, 0, 730)], outline=[(-600, -350), (600, -350), (600, 350), (-600, 350)], smooth=False)
+table.mark("top", (0, 0, 730))
+cup = lathe([(0, 0), (35, 0), (40, 90), (36, 90), (31, 6), (0, 6)])
+cup.attach(table.top)
+pencil = sweep([(8, 0, 740), (22, 0, 900)], radius=3.5)
+
+claim(cup, "touches", table, within=1)
+claim(cup, "spans", axis="z", low=80, high=100)
+claim(pencil, "apart", cup, by=1)

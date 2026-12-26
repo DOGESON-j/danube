@@ -1,0 +1,167 @@
+def blend(a, b, k):
+    h = clamp(0.5 + 0.5*(b - a)/k, 0, 1)
+    return b + (a - b)*h - k*h*(1 - h)
+
+def both(a, b, k):
+    return -blend(-a, -b, k)
+
+hub_z = 330
+arch = 352
+n = 3.4
+
+def wide(y):
+    return 300 - 66*(max(y - 120, 0)/520)**2 - 10*(max(-y - 300, 0)/600)**2
+
+def tall(y):
+    return 330 - 74*(max(y + 100, 0)/740)**2 + 22*(max(-y - 300, 0)/600)**2
+
+def relief(y, z):
+    d = sqrt(y*y + (z - hub_z)**2)
+    band = 13/(1 + exp((d - 388)/5))
+    muscle = 21*exp(-((d - 350)/120)**2)
+    s = z - 706 + 0.035*y
+    crease = 11*exp(-(sqrt(s*s + 16) - 4)/46)*clamp(1 - (y - 60)/420, 0, 1)**2
+    tuck = -30*(clamp((330 - z)/130, 0, 1))**2*(1 - exp(-((d - 330)/200)**2))
+    fade = 1/(1 + exp((z - 790)/14))
+    return (band + muscle + crease + tuck)*fade
+
+def body(a, y):
+    r = (abs(cos(a))**n + abs(sin(a))**n)**(-1/n)
+    z = 520 + where(a > 0, tall(y), 620)*r*sin(a)
+    return 600 + wide(y)*r*cos(a) + relief(y, z), z
+
+def flank(y, z):
+    h = clamp(abs(z - 520)/where(z > 520, tall(y), 620), 0, 1)
+    return 600 + wide(y)*(1 - h**n)**(1/n) + relief(y, z)
+
+def hem(e):
+    return 3*(1 - sqrt(1 - (1 - clamp(e/3, 0, 1))**2))
+
+def panel(y0, y1, top=False):
+    def skin(a, y):
+        x, z = body(a, y)
+        e = min(y - y0, y1 - y)
+        if top:
+            e = min(e, (pi/2 - a)*wide(y))
+        k = hem(e)
+        return x - k*cos(a), y, z - k*sin(a)
+    return skin
+
+def bonnet_skin(x, y):
+    k = hem(min(600 - 4 - abs(x), y + 424, 640 - y))
+    s = 1 - (x/600)**2
+    power = 13/(1 + exp(-(abs(x) - 330 - 0.12*(y + 424))/16))*(1 - clamp((abs(x) - 430)/160, 0, 1)**2)**2*clamp((640 - y)/500, 0, 1)
+    return x, y, 520 + tall(y) + 34*s*s - power*s - k
+
+wing = surface(panel(-424, 640, True), u=(-0.465, pi/2), v=(-424, 640), error=0.06, step=26)
+wing.cut(lambda x, y, z: arch - sqrt(y*y + (z - hub_z)**2))
+door = surface(panel(-1010, -428), u=(-0.465, 1.0), v=(-1010, -428), error=0.06, step=26)
+bonnet = surface(bonnet_skin, u=(-596, 596), v=(-424, 640), error=0.06, step=26)
+
+def under(a, y):
+    x, z = body(a, y)
+    return x - 13*cos(a), y, z - 13*sin(a)
+door_jamb = surface(under, u=(-0.465, 1.0), v=(-452, -402), error=0.1)
+bonnet_jamb = surface(lambda x, y: (x, y, 520 + tall(y) - 13), u=(570, 640), v=(-420, 636), error=0.1)
+
+def lip(a, t):
+    y, z = arch*cos(a), hub_z + arch*sin(a)
+    bend = 3.5
+    b = clamp(t, 0, 1)*pi/2
+    r = arch - bend*sin(b)
+    y, z = r*cos(a), hub_z + r*sin(a)
+    x = flank(arch*cos(a), hub_z + arch*sin(a)) - bend*(1 - cos(b)) - 20*max(t - 1, 0)
+    return x, y, z
+low = asin((215 - hub_z)/arch)
+arch_lip = surface(lip, u=(low, pi - low), v=(0, 2), error=0.05)
+def liner_skin(a, x):
+    r = 384 + 2.5*cos(x/7) - 40*clamp((640 - x)/90, 0, 1)**2
+    return x, r*cos(a), hub_z + r*sin(a)
+liner = surface(liner_skin, u=(low, pi - low), v=(540, 842), error=0.2)
+
+pitches = 70
+def tread(a, p):
+    r = (abs(cos(a))**2.9 + abs(sin(a))**2.9)**(-1/2.9)
+    x = 122*r*cos(a)
+    high = 284 + 46*r*sin(a)
+    def groove(off, half):
+        return 0.5 + 0.5*tanh((half - abs(off))/0.55)
+    ring = max(groove(abs(x) - 24, 4.6), groove(abs(x) - 66, 4.2))
+    mm = p*2*pi*330/pitches
+    slant = 5*sin(x/34)
+    bar = groove(mm, 1.7)*(1 - groove(x, 17))
+    cut = groove(mm - 7.6, 0.5)*0.6
+    land = where(high > 300, 1, 0)*clamp((high - 312)/9, 0, 1)
+    ribs = 0
+    for k in (263, 268, 300):
+        ribs = ribs + 0.8*exp(-((high - k)/0.9)**2)*(1 - land)
+    r = high - 7*max(ring, bar*0.9, cut)*land
+    b = 2*pi*p/pitches + slant/330
+    return r*cos(b), r*sin(b), x*(1 + ribs/122)
+slice = surface(tread, u=(-0.95, pi + 0.95), v=(-0.5, 0.5), error=0.12)
+slice.free()
+rubber = [slice]
+for i in range(1, pitches):
+    s = slice.copy()
+    s.move((0, 0, 0), turn=360*i/pitches, axis="z", about=(0, 0, 0))
+    rubber.append(s)
+tyre = group(*rubber)
+
+def spoke(x, y, z):
+    r = sqrt(x*x + y*y)
+    q = atan2(y, x)
+    fold = 2*pi/5
+    q = abs(q - fold*floor(q/fold + 0.5))
+    side = r*sin(q)
+    face = 66 + 24*(clamp((r - 40)/185, 0, 1))**2
+    mid = 5 + 0.235*max(r - 62, 0)
+    lean = 0.16*(face - z)
+    arm = both(abs(side - mid) - (10.5 - 0.012*r) - lean, max(z - face, face - 30 - 10*(1 - r/230) - z), 5)
+    groove = 3*exp(-((side - mid)/2.6)**4)*clamp((r - 95)/20, 0, 1)*clamp((205 - r)/14, 0, 1)
+    arm = arm + groove*where(z > face - 8, 1, 0)
+    hub = both(r - 73, max(z - 62, 24 - z), 5)
+    d = blend(hub, arm, 14)
+    ring = both(abs(r - 224) - 7, abs(z - 88) - 12, 4)
+    d = blend(d, ring, 12)
+    a = 2*pi/5
+    for k in range(5):
+        h = sqrt((x - 57*cos(a*(k + 0.5)))**2 + (y - 57*sin(a*(k + 0.5)))**2)
+        d = max(d, -max(h - 11.5 - 0.1*max(z - 55, 0), 44 - z))
+    d = max(d, -max(r - 33, 55 - z))
+    return max(d, r - 228)
+star = solid(spoke, low=(-231, -231, 20), high=(231, 231, 104), cell=1.8, error=0.04)
+edge = curve([(229, 101), (238, 107), (243, 111), (246, 109), (245, 104), (240, 97), (231, 88), (222, 60), (216, 10), (219, -50), (232, -92), (244, -103), (245, -110), (238, -108), (227, -98), (211, -50), (208, 10), (215, 62), (224, 90)], closed=True, error=0.05)
+barrel = lathe(edge + [edge[0]], error=0.06)
+cap = lathe([(0, 50)] + curve([(32, 50), (32, 60), (30.6, 62.5), (22, 63.6)], error=0.02) + [(r, 64 - r*r/1210) for r in range(20, -1, -2)], error=0.03)
+def nut_skin(x, y, z):
+    six = max(abs(x), abs(x)*0.5 + abs(y)*0.8660254) - 8.5
+    return max(both(six, z - 9, 1.5), -9 - z, sqrt(x*x + y*y) + 0.6*z - 14)
+nuts = []
+for k in range(5):
+    m = solid(nut_skin, low=(-11, -11, -10), high=(11, 11, 10.5), cell=0.6)
+    t = 2*pi*(k + 0.5)/5
+    m.move((57*cos(t), 57*sin(t), 49))
+    nuts.append(m)
+rim = group(star=star, barrel=barrel, cap=cap, nuts=group(*nuts))
+
+rotor = lathe([(70, 22), (84, 22), (84, 6), (88, 2), (176, 2), (178, 0), (178, -8), (176, -10), (100, -10), (100, -16), (176, -16), (178, -18), (178, -26), (176, -28), (76, -28), (70, 18), (70, 22)], error=0.05)
+def grab(x, y, z):
+    r = sqrt(x*x + y*y)
+    q = atan2(y, -x)
+    shell = both(both(abs(r - 152) - 40, abs(q)*152 - 88, 14), abs(z + 13) - 34, 9)
+    gap = max(r - 183, abs(z + 13) - 18)
+    window = max(abs(r - 178) - 30, abs(q)*152 - 34, 0 - z - 100)
+    d = max(shell, -gap, -window)
+    for k in (-1, 1):
+        bore = sqrt((r - 146)**2 + (q*152 - k*58)**2)
+        d = blend(d, both(bore - 18, abs(z - 20) - 5, 3), 4)
+    return d
+caliper = solid(grab, low=(-200, -110, -52), high=(-90, 110, 30), cell=1.4)
+brake = group(rotor=rotor, caliper=caliper)
+
+wheel = group(tyre=tyre, rim=rim)
+corner = group(wheel=wheel, brake=brake)
+corner.move((0, 0, 0), turn=90, axis="y", about=(0, 0, 0))
+corner.move((770, 0, hub_z))
+for t in (wing, door, bonnet, door_jamb, bonnet_jamb, arch_lip, liner):
+    t.free()
