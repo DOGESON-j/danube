@@ -12,10 +12,16 @@ Until 1.0, any version may change what a program means. Such changes are listed 
 **Added**
 
 - Every mistake that can be seen without running is reported at once, each with its kind, exact place and source text. In Python they are `DanubeError.faults`.
+- An answer to a claim gives the two points measured between, the change that would meet a missed limit, and the part to blame when it can't tell.
 
 **Changed**
 
 - No message is worded by Python any more.
+- The possible error of a claim comes from the parts it names, not from the loosest part of the program.
+
+**Fixed**
+
+- Changing a mesh with `scale`, `warp`, `push`, `swell`, `thicken` or a `scatter` size now changes its possible error. Before, a coarse thing made much larger could be answered `true` or `false` when the right answer was `can't tell`.
 
 ## 0.1.0
 

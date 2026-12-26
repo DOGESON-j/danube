@@ -137,7 +137,10 @@ Rules:
 2. **Claims are about the finished result,** wherever they are written.
 3. **There are three answers.** `true` and `false` are given only when the measurement settles it beyond the possible error. Otherwise the answer is `can't tell`, which is not a pass.
 4. **Distance is between surfaces.** A small thing floating inside a hollow one is apart from it.
-5. **The error is stated.** It is twice the loosest `error` used anywhere in the program, plus a small allowance for rounding. This is cautious: one coarse part widens the error for every claim. It covers curves and surfaces made to a given `error`. It does not cover a `solid` or a `cut` that was noted as further from its formula than asked.
+5. **The error is stated.** Every mesh carries how far its surface may lie from the shape that was written, and words that change a mesh change that number too. A claim uses the loosest mesh on each side of it, plus a small allowance for rounding. A coarse part that a claim does not mention has no effect on it.
+6. **An answer says what would settle it.** It gives the size measured, the possible error, the two points measured between, and, when a limit is missed, the `change` in that size which would meet it: more than zero to grow, less than zero to shrink. For `can't tell` it names the part and line that add most of the error. `inside` gives no `change`.
+
+What the error does not cover: the error is worked out by comparing the mesh with its formula at the middle of every edge and triangle, so a detail much smaller than the mesh can be missed. After `press` it counts only the mesh that went in, because `press` is a simulation. Places read from a mesh, such as `cup.top`, are places on the mesh as built. If a formula cannot be measured safely, the error has no limit and the answer is `can't tell`.
 
 When a thing is compared with the thing it is attached to, the attached part is left out of the holder.
 
@@ -158,5 +161,6 @@ These are choices we do not think are right yet. They are listed so nobody mista
 - **A default error of 0.1** suits millimetres and nothing else.
 - **`press` knows about steel.** It does not belong in the core.
 - **Limits and detail live outside the program,** so the text alone does not fully fix the result.
+- **`sweep` with `radius` and `closed=False`** leaves a slot whose width depends on `error`, so there `error` changes the shape and not only how closely it is followed.
 - **Four relations** are far too few to describe space.
 - **Shape only.** There is no colour, material, light, camera or time.

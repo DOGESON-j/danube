@@ -22,7 +22,6 @@ If claims do not help, they change or go.
 
 - More relations: above, facing, aligned, supported, reachable, visible from.
 - Claims about many things at once ("every", "none").
-- Closer error for each claim, in place of one for the whole program.
 - Relations that place things, as well as relations that check them, kept clearly apart.
 
 ## 4. Exact edits

@@ -114,3 +114,61 @@ def test_the_command_reports_the_verdict(tmp_path, capsys):
     assert main(['build', str(path), '-o', str(out)]) == 0
     assert out.read_text().count('\no ') == 1 and 'f 1 ' in out.read_text()
     capsys.readouterr()
+
+
+TINY_BALL = "def ball(x):\n    b = lathe([(sin(pi*i/40), -cos(pi*i/40)) for i in range(41)], error=0.05)\n    b.scale(100)\n    b.move((x, 0, 0))\n    return b\n"
+
+
+def test_scaling_a_thing_scales_its_error():
+    got = ask('a = ball(0)\nb = ball(202)\nclaim(a, "apart", b, by=1)', TINY_BALL)
+    assert got.verdict == "can't tell" and got.error > 1
+
+
+def test_scattered_sizes_scale_the_error():
+    text = 'host = sweep([(0, 0, 0), (0, 0, 100)], radius=5)\ns = scatter(lambda i: lathe([(0, 0), (1, 0), (1, 2), (0, 2)], error=.05), along=host, count=3, size=20, sink=0, turn=0, angle=0)\n'
+    small = build(text.replace('size=20', 'size=1')).things[0].held[0].leaves()[0].error
+    assert build(text).things[0].held[0].leaves()[0].error == pytest.approx(20 * small)
+
+
+def test_a_coarse_part_does_not_widen_other_claims():
+    got = ask('rough = lathe([(0, 0), (50, 0), (0, 50)], error=5)\nrough.move((500, 0, 0))\nclaim(a, "apart", b, by=19.999)')
+    assert got.verdict == 'true' and got.error < 1e-6
+
+
+@pytest.mark.parametrize('line, change', [
+    ('claim(a, "apart", b, by=25)', 5),
+    ('claim(a, "touches", b, within=2)', -18),
+    ('claim(a, "spans", axis="z", low=12)', 2),
+    ('claim(a, "spans", axis="z", high=7)', -3),
+    ('claim(a, "apart", b, by=5)', 0),
+])
+def test_an_answer_says_how_much_must_change(line, change):
+    assert ask(line).change == pytest.approx(change)
+
+
+def test_an_answer_says_where_it_measured():
+    p, q = np.array(ask('claim(a, "apart", b, by=1)').between)
+    assert p[0] == pytest.approx(5) and q[0] == pytest.approx(25) and np.linalg.norm(p - q) == pytest.approx(20)
+    low, high = ask('claim(a, "spans", axis="z", low=1)').between
+    assert (low[2], high[2]) == (0, 10)
+
+
+def test_an_undecided_answer_names_the_part_to_refine():
+    got = ask('fine = lathe([(0, 0), (50, 0), (0, 50)], error=.01)\nrough = lathe([(0, 0), (50, 0), (0, 50)], error=2)\nrough.move((110, 0, 0))\nclaim(fine, "apart", rough, by=10)', '')
+    assert got.verdict == "can't tell" and 'rough' in got.why and 'line 2' in got.why
+
+
+@pytest.mark.parametrize('unit', [1e-5, 1, 1e5])
+def test_answers_do_not_depend_on_the_unit(unit):
+    text = f'def block(x):\n    s = {unit}\n    return sweep([(x*s, 0, 0), (x*s, 0, 10*s)], outline=[(-5*s, -5*s), (5*s, -5*s), (5*s, 5*s), (-5*s, 5*s)], smooth=False)\na = block(0)\nb = block(30)\n'
+    assert ask(f'claim(a, "apart", b, by={19.99 * unit})', text).verdict == 'true'
+    assert ask(f'claim(a, "apart", b, by={20.01 * unit})', text).verdict == 'false'
+
+
+def test_the_two_nearest_points_are_as_far_apart_as_the_distance():
+    chance = np.random.default_rng(4)
+    for _ in range(300):
+        s, t = chance.normal(size=(2, 1, 3, 3))
+        t = t + chance.choice([0, .5, 3])
+        size, (p, q) = measure.closest(s, t)
+        assert np.linalg.norm(p - q) == pytest.approx(size, abs=1e-7)

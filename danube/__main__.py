@@ -16,7 +16,8 @@ def check(made):
     answers = made.claims()
     for a in answers:
         size = '' if a.measured is None else f'; measured {a.measured:.6g}, give or take {a.error:.3g}'
-        print(f'line {a.line}: {a.verdict}: {a.claim}{size}{"; " + a.why if a.why else ""}')
+        need = f'; must {"grow" if a.change > 0 else "shrink"} by {abs(a.change):.6g}' if a.change else ''
+        print(f'line {a.line}: {a.verdict}: {a.claim}{size}{need}{"; " + a.why if a.why else ""}')
     if not answers:
         print('this program makes no claims')
     verdicts = {a.verdict for a in answers}

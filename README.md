@@ -20,9 +20,9 @@ claim(pencil, "apart", cup, by=1)
 
 ```
 $ danube check examples/claims.danube
-line 7: true: table.cup touches table within 1; measured 0, give or take 0.2
-line 8: true: table.cup spans axis z low 80 high 100; measured 90, give or take 0.2
-line 9: true: pencil apart table.cup by 1; measured 3.69492, give or take 0.2
+line 7: true: table.cup touches table within 1; measured 0, give or take 0.0856
+line 8: true: table.cup spans axis z low 80 high 100; measured 90, give or take 0.171
+line 9: true: pencil apart table.cup by 1; measured 3.69492, give or take 0.153
 ```
 
 ## The ideas

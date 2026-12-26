@@ -289,6 +289,63 @@ def borders(faces):
     return [e for e in seen if (e[1], e[0]) not in seen]
 
 
+def stretch(before, after, faces):
+    pair = edges_of(faces)[4]
+    a, b = (np.linalg.norm(x[pair[:, 0]] - x[pair[:, 1]], axis=1) for x in (before, after))
+    real = a > 0
+    return max(1., float((b[real] / a[real]).max())) if real.any() else 1.
+
+
+def lean(v, faces, error):
+    if not error:
+        return 0.
+    t, n = fans(faces), normals(v, faces)
+    corners = v[t]
+    flat = unit(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]))
+    short = np.linalg.norm(corners - np.roll(corners, 1, 1), axis=2).min(1)
+    off = np.linalg.norm(n[t] - flat[:, None], axis=2).max(1)
+    return float(np.minimum(off, 4 * error / np.maximum(short, 1e-300)).max())
+
+
+def layers(v, f, error):
+    n = len(v) // 2
+    faces = [q for q in f if max(q) < n]
+    far = float(np.linalg.norm(v[n:] - v[:n], axis=1).max())
+    return error * stretch(v[:n], v[n:], faces) + far * lean(v[:n], faces, error)
+
+
+def flatness(radius, sides):
+    return radius * (1 - math.cos(math.pi / sides))
+
+
+def sag(rows, ring):
+    p = np.concatenate([rows[-1:], rows, rows[:2]]) if ring else rows
+    if len(p) < 3:
+        return 0.
+    long = np.linalg.norm(np.diff(p, axis=0), axis=2)
+    step = np.maximum(long.max(1), 1e-300)[:, None, None]
+    bend = np.linalg.norm(2 * np.diff(np.diff(p, axis=0) / step, axis=0) / (step[:-1] + step[1:]), axis=2).max(1)
+    return float((np.maximum(step[:-1], step[1:])[:, 0, 0] ** 2 * bend).max() / 8)
+
+
+def skew(rows, ring, closed):
+    p = np.concatenate([rows, rows[:1]]) if ring else rows
+    p = np.concatenate([p, p[:, :1]], 1) if closed else p
+    lift = p[1:, 1:] - p[1:, :-1] - p[:-1, 1:] + p[:-1, :-1]
+    flat = unit(np.cross(p[1:, 1:] - p[:-1, :-1], p[1:, :-1] - p[:-1, 1:]))
+    return float(np.abs((lift * flat).sum(2)).max()) / 4
+
+
+def bulge(before, after, faces, again):
+    t = fans(faces)
+    pair = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1), axis=0)
+    n = normals(before, faces)
+
+    def middles(x):
+        return np.concatenate([x[pair].mean(1), x[t].mean(1)])
+    return float(np.linalg.norm(again(middles(before), unit(middles(n))) - middles(after), axis=1).max())
+
+
 def shell(v, f, thickness):
     n = len(v)
     f = [tuple(map(int, q)) for q in f]

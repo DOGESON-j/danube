@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 import pytest
 from danube import build
+from danube.__main__ import main
 from danube.language import Run
 
 ROOT = Path(__file__).parent.parent
@@ -27,6 +28,12 @@ def test_the_readme_python_runs():
 
 def test_the_first_readme_program_is_the_claims_example():
     assert blocks(README, 'python danube')[0] == (ROOT / 'examples' / 'claims.danube').read_text()
+
+
+def test_the_readme_shows_what_check_really_prints(capsys):
+    shown = re.search(r'^\$ danube check .*?(?=^```)', README, re.S | re.M).group()
+    assert main(['check', str(ROOT / 'examples' / 'claims.danube')]) == 0
+    assert shown.split('\n', 1)[1] == capsys.readouterr().out
 
 
 def test_the_specification_names_every_word():

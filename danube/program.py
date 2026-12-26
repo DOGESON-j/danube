@@ -9,7 +9,7 @@ from .things import Fail
 
 class Result:
     def __init__(self, things, names, run):
-        self.things, self.names, self.steps, self.extra, self.claimed, self.loosest = things, names, run.steps, run.notes, run.claims, run.loosest
+        self.things, self.names, self.steps, self.extra, self.claimed = things, names, run.steps, run.notes, run.claims
 
     def leaves(self):
         return [q for t in self.things for q in t.solids()]
@@ -23,7 +23,7 @@ class Result:
         return report
 
     def claims(self):
-        return [answer(c, self.loosest) for c in self.claimed]
+        return [answer(c) for c in self.claimed]
 
     def look(self):
         return checks.second_look(self.things)
