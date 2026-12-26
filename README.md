@@ -48,9 +48,13 @@ One word, `press`, also needs the Rust compiler (`rustc`). It is compiled the fi
 danube build plant.danube -o plant.obj    build it, report on it, save it (.obj or .npz)
 danube check plant.danube                 answer its claims
 danube mark plant.danube                  print an exact fingerprint of the result
+danube report plant.danube -o old.json    everything known about the result, as JSON
+danube report plant.danube --since old.json    only what differs from an older report
 ```
 
-`check` exits with 0 when every claim is true, 1 when any is false, 3 when any can't be told, and 2 when the program itself is refused.
+`check` and `report` exit with 0 when every claim is true, 1 when any is false, 3 when any can't be told, and 2 when the program itself is refused.
+
+`report` is made for a model working in a loop: write, read the report, change one thing, read what moved. It holds every mistake with its exact place, or every claim with its size, error and the change that would meet it, and every part with its line, extent and a mark that differs when the part does.
 
 From Python:
 

@@ -99,8 +99,8 @@ def stated(op, **values):
 
 
 class Def:
-    def __init__(self, name, args, body, scope, single):
-        self.name, self.body, self.scope, self.single = name, body, scope, single
+    def __init__(self, name, args, body, scope, single, origin):
+        self.name, self.body, self.scope, self.single, self.origin = name, body, scope, single, origin
         if args.vararg or args.kwarg or args.kwonlyargs or args.posonlyargs:
             raise Fail('settings must be plain names')
         self.names = [a.arg for a in args.args]
@@ -119,6 +119,7 @@ class Run:
     def __init__(self, folder, limits=None, detail=1):
         self.folder, self.limits, self.trail, self.detail, self.notes = folder, {**LIMITS, **(limits or {})}, (), detail, []
         self.steps = self.depth = self.points = self.count = 0
+        self.origin = (None, None)
         self.frames, self.line, self.claims, self.listed, self.known, self.asking = [[]], 0, [], 0., {}, False
         self.words = {n[5:]: getattr(self, n) for n in dir(self) if n.startswith('make_')}
         self.verbs = {n[3:]: getattr(self, n) for n in dir(self) if n.startswith('do_')}
@@ -152,7 +153,7 @@ class Run:
         return list(r)
 
     def asked(self, question):
-        kept, high, sizes = (self.steps, self.points, self.count, self.listed, self.line), len(self.frames), (len(self.notes), len(self.claims))
+        kept, high, sizes = (self.steps, self.points, self.count, self.listed, self.line, self.depth, self.origin), len(self.frames), (len(self.notes), len(self.claims))
         self.asking = True
         try:
             return question()
@@ -160,7 +161,7 @@ class Run:
             return math.inf
         finally:
             self.asking = False
-            self.steps, self.points, self.count, self.listed, self.line = kept
+            self.steps, self.points, self.count, self.listed, self.line, self.depth, self.origin = kept
             del self.frames[high:], self.notes[sizes[0]:], self.claims[sizes[1]:]
 
     def settled(self):
@@ -231,7 +232,7 @@ class Run:
             if kind is ast.IfExp:
                 return self.value(node.body if self.true(self.value(node.test, scope)) else node.orelse, scope)
             if kind is ast.Lambda:
-                return Def('lambda', node.args, node.body, scope, True)
+                return Def('lambda', node.args, node.body, scope, True, self.origin)
             if kind in (ast.ListComp, ast.GeneratorExp):
                 return self.comprehend(node, scope)
             if kind is ast.Subscript:
@@ -429,13 +430,14 @@ class Run:
             raise wrong
         given = {**dict(zip(f.names, args)), **named}
         scope = Scope(f.scope)
-        for n in f.names:
-            scope.own[n] = given[n] if n in given else self.value(late[n], f.scope)
         self.depth += 1
         if self.depth > self.limits['depth']:
             raise Fail(f'{f.name} calls itself too many times', 'limit')
-        called = getattr(node, 'lineno', 0)
+        called, caller = getattr(node, 'lineno', 0), self.origin
+        self.origin = f.origin
         try:
+            for n in f.names:
+                scope.own[n] = given[n] if n in given else self.value(late[n], f.scope)
             if f.single:
                 return self.value(f.body, scope)
             self.frames.append([])
@@ -448,11 +450,14 @@ class Run:
                 out = s.value
             return self.wrap(out, self.frames.pop())
         except Fail as e:
-            e.trail.append((f.name, called))
+            if e.source is None:
+                e.source, e.file = self.origin
+            e.trail.append((f.name, called, caller[1]))
             self.line = called
             raise
         finally:
             self.depth -= 1
+            self.origin = caller
 
     def wrap(self, out, made):
         mine = [t for t in made if not t.gone and t.home is None and t.holder is None]
@@ -558,7 +563,7 @@ class Run:
                 elif kind is ast.FunctionDef and not node.decorator_list:
                     if node.name in self.words or node.name in self.verbs:
                         raise Fail(f'{node.name} is already a Danube word; pick another name')
-                    scope.own[node.name] = Def(node.name, node.args, node.body, scope, False)
+                    scope.own[node.name] = Def(node.name, node.args, node.body, scope, False, self.origin)
                 elif kind is ast.Return:
                     raise Stop('return', None if node.value is None else self.value(node.value, scope))
                 elif kind in (ast.Break, ast.Continue):
@@ -775,18 +780,18 @@ class Run:
         if found in self.trail or len(self.trail) > 20:
             raise Fail(f'{file} uses itself')
         text = Path(found).read_text(encoding='utf-8')
-        scope, line, kept = Scope(), self.line, self.trail
-        self.trail = (*self.trail, found)
+        scope, line, kept, caller = Scope(), self.line, self.trail, self.origin
+        self.trail, self.origin = (*self.trail, found), (text, os.path.relpath(found, os.path.realpath(self.folder)))
         self.frames.append([])
         try:
             self.body(self.read(text), scope)
         except Fail as e:
             if e.source is None:
-                e.source, e.file = text, os.path.relpath(found, os.path.realpath(self.folder))
-            e.trail.append((file, line))
+                e.source, e.file = self.origin
+            e.trail.append((file, line, caller[1]))
             self.line = line
             raise
-        self.line, self.trail = line, kept
+        self.line, self.trail, self.origin = line, kept, caller
         box = self.wrap(None, self.frames.pop())
         defs = {k: v for k, v in scope.own.items() if isinstance(v, Def) or plain(v)}
         if box is None:

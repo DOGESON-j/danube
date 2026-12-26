@@ -19,12 +19,12 @@ class Fault:
     trail: tuple = ()
 
     def __str__(self):
-        return f'line {self.line}: {self.text}' + ''.join(f', in {name} used on line {line}' for name, line in self.trail)
+        return f'line {self.line}: {self.text}' + ''.join(f', in {name} used on line {line}' + (f' of {file}' if file else '') for name, line, file in self.trail)
 
     def facts(self):
         out = {k: x for k, x in asdict(self).items() if x not in (None, '', ())}
         if self.trail:
-            out['trail'] = [{'name': name, 'line': line} for name, line in self.trail]
+            out['trail'] = [{'name': name, 'line': line, **({'file': file} if file else {})} for name, line, file in self.trail]
         return out
 
 

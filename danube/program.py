@@ -34,6 +34,7 @@ def build(text, folder='.', limits=None, detail=1):
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 6000))
     try:
         with np.errstate(all='ignore'):
+            run.origin = (text, None)
             run.body(run.read(text), scope)
             things = [t for t in run.frames[0] if not t.gone and t.home is None and t.holder is None]
             things = list({id(t): t for t in things}.values())

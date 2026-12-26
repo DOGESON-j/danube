@@ -144,6 +144,22 @@ What the error does not cover: the error is worked out by comparing the mesh wit
 
 When a thing is compared with the thing it is attached to, the attached part is left out of the holder.
 
+### Reports
+
+`danube report`, or `examine(text)` in Python, gives one JSON value. A mistake in a program is part of the report, never an exception.
+
+| Field | Holds |
+|---|---|
+| `result` | `refused`, `false`, `can't tell`, `true` or `no claims`; the worst answer wins |
+| `faults` | only when refused: each mistake with its kind, text, line and, where known, column, source and near names |
+| `claims` | each answer, as in rule 6 |
+| `notes` | what the language noticed while building |
+| `parts` | each mesh: `name`, `line`, `low`, `high`, `points`, `faces`, `closed`, `error`, `mark` |
+| `since` | only when compared with an older report: how many parts are the `same`, and the names `changed`, `new` and `gone`; `parts` then holds only the changed and new ones |
+| `left_out` | only when the whole report went to a file: how many parts were not printed |
+
+Numbers are rounded to 6 digits. `mark` is not rounded: it comes from the exact points, faces and place of the part, and has the same limits as a fingerprint. An `error` of `null` has no limit. A report holds facts about shape. It does not say whether a thing looks right.
+
 ## 9. Sameness
 
 The same program, folder, limits and detail give the same names, points, faces and order, bit for bit, on the same machine with the same version of numpy. Danube does not yet promise identical bits across different machines or numpy versions, because the underlying floating-point functions differ.

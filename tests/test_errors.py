@@ -71,7 +71,7 @@ def test_what_can_only_be_known_by_running_is_not_refused_early(tmp_path, text):
 def test_a_mistake_in_a_used_file_shows_that_file(tmp_path):
     (tmp_path / 'lib.danube').write_text('x = 1\ny = circlee(2)\nz = nowhere\n')
     found = faults('\n\nuse("lib.danube")', tmp_path)
-    assert [(f.file, f.line, f.source, f.trail) for f in found] == [('lib.danube', 2, 'circlee', (('lib.danube', 3),)), ('lib.danube', 3, 'nowhere', (('lib.danube', 3),))]
+    assert [(f.file, f.line, f.source, f.trail) for f in found] == [('lib.danube', 2, 'circlee', (('lib.danube', 3, None),)), ('lib.danube', 3, 'nowhere', (('lib.danube', 3, None),))]
 
 
 def test_the_command_shows_the_marked_text(tmp_path, capsys):
@@ -89,3 +89,24 @@ def test_a_repeated_mistake_is_explained_once():
 
 def test_a_poor_guess_is_not_offered():
     assert faults(ROD + 'a.bite(1)')[0].near == ()
+
+
+@pytest.mark.parametrize('call, file, line, source, trail', [
+    ('k.late(5)', 'lib.danube', 9, '[1][x]', (('late', 2, None),)),
+    ('k.through(lambda x: 1/0)', None, 2, '1/0', (('lambda', 12, 'lib.danube'), ('through', 2, None))),
+    ('k.early()', 'lib.danube', 5, '1/0', (('early', 2, None),)),
+    ('k.late(1/0)', None, 2, '1/0', ()),
+])
+def test_a_mistake_in_a_used_function_is_placed_in_the_file_it_is_in(tmp_path, call, file, line, source, trail):
+    (tmp_path / 'lib.danube').write_text('\n\n\n\ndef early(x=1/0):\n    return x\n\ndef late(x):\n    return [1][x]\n\ndef through(rule):\n    return rule(1)\n')
+    with pytest.raises(DanubeError) as caught:
+        build('k = use("lib")\n' + call, tmp_path)
+    got = caught.value.faults[0]
+    assert (got.file, got.line, got.source, got.trail) == (file, line, source, trail)
+
+
+def test_running_out_of_steps_in_a_used_function_is_a_plain_fault(tmp_path):
+    (tmp_path / 'lib.danube').write_text('\n' * 20 + 'def long():\n    for i in range(9999):\n        x = i\n')
+    with pytest.raises(DanubeError, match='runs too long') as caught:
+        build('k = use("lib")\nk.long()', tmp_path, {'steps': 500})
+    assert caught.value.faults[0].file == 'lib.danube' and caught.value.faults[0].line > 20

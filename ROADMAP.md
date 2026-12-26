@@ -27,7 +27,7 @@ If claims do not help, they change or go.
 ## 4. Exact edits
 
 - An address for every part that survives changes elsewhere in the program.
-- A way to state one change and prove nothing else moved.
+- A way to state one change in the program and have it refused if anything else moves. (`danube report --since` already shows what moved, by name.)
 
 ## 5. More than shape
 

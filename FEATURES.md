@@ -8,3 +8,4 @@
 | F4 | Fingerprints | `danube/fingerprint.py` | `tests/test_fingerprint.py` |
 | F5 | Command | `danube/__main__.py` | `tests/test_command.py` |
 | F6 | Documents | `README.md`, `spec/LANGUAGE.md` | `tests/test_documents.py` |
+| F7 | Reports | `danube/report.py`, `danube report` | `tests/test_report.py` |
