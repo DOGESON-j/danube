@@ -20,9 +20,9 @@ claim(pencil, "apart", cup, by=1)
 
 ```
 $ danube check examples/claims.danube
-line 7: true: table.cup touches table within 1; measured 0, give or take 0.2
-line 8: true: table.cup spans axis z low 80 high 100; measured 90, give or take 0.2
-line 9: true: pencil apart table.cup by 1; measured 3.69492, give or take 0.2
+line 7: true: table.cup touches table within 1; measured 0, give or take 0.0856
+line 8: true: table.cup spans axis z low 80 high 100; measured 90, give or take 0.171
+line 9: true: pencil apart table.cup by 1; measured 3.69492, give or take 0.153
 ```
 
 ## The ideas
@@ -48,9 +48,13 @@ One word, `press`, also needs the Rust compiler (`rustc`). It is compiled the fi
 danube build plant.danube -o plant.obj    build it, report on it, save it (.obj or .npz)
 danube check plant.danube                 answer its claims
 danube mark plant.danube                  print an exact fingerprint of the result
+danube report plant.danube -o old.json    everything known about the result, as JSON
+danube report plant.danube --since old.json    only what differs from an older report
 ```
 
-`check` exits with 0 when every claim is true, 1 when any is false, 3 when any can't be told, and 2 when the program itself is refused.
+`check` and `report` exit with 0 when every claim is true, 1 when any is false, 3 when any can't be told, and 2 when the program itself is refused.
+
+`report` is made for a model working in a loop: write, read the report, change one thing, read what moved. It holds every mistake with its exact place, or every claim with its size, error and the change that would meet it, and every part with its line, extent and a mark that differs when the part does.
 
 From Python:
 

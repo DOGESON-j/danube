@@ -5,7 +5,10 @@ from . import shapes
 
 
 class Fail(Exception):
-    pass
+    def __init__(self, text, kind='refused', **facts):
+        super().__init__(text)
+        self.kind, self.facts, self.trail = kind, facts, []
+        self.node = self.file = self.source = None
 
 
 SIDES = {'top': (0, 0, 1), 'bottom': (0, 0, -1), 'right': (1, 0, 0), 'left': (-1, 0, 0), 'front': (0, 1, 0), 'back': (0, -1, 0)}
@@ -22,7 +25,7 @@ class Thing:
         self.parts, self.held, self.marks = [], [], {}
         self.home = self.holder = self.lead = self.joint = None
         self.loose = self.gone = False
-        self.line, self.defs = 0, {}
+        self.line, self.defs, self.error = 0, {}, 0.
 
     def leaves(self):
         return [self] if self.part is not None else [q for p in self.parts for q in p.leaves()]
@@ -121,7 +124,7 @@ class Thing:
         twins = {}
         for q in self.whole():
             t = twins[id(q)] = Thing(q.name, copy.deepcopy(q.part) if hasattr(q.part, 'mesh') else None if q.part is None else list(q.part), q.layout)
-            t.pose, t.marks, t.loose, t.line = q.pose, dict(q.marks), q.loose, q.line
+            t.pose, t.marks, t.loose, t.line, t.error = q.pose, dict(q.marks), q.loose, q.line, q.error
         for q in self.whole():
             t = twins[id(q)]
             t.lead = twins.get(id(q.lead))

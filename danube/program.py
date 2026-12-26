@@ -2,14 +2,14 @@ import sys
 import numpy as np
 from . import checks
 from .claims import answer
-from .language import DanubeError, Fail, Run, Scope, Stop, parse
-
-EXPECTED = (Fail, ValueError, TypeError, KeyError, IndexError, ZeroDivisionError, OverflowError, AttributeError, RecursionError, MemoryError, FloatingPointError, np.linalg.LinAlgError)
+from .faults import DanubeError, fault
+from .language import FOREIGN, Mistakes, Run, Scope, Stop, translated
+from .things import Fail
 
 
 class Result:
     def __init__(self, things, names, run):
-        self.things, self.names, self.steps, self.extra, self.claimed, self.loosest = things, names, run.steps, run.notes, run.claims, run.loosest
+        self.things, self.names, self.steps, self.extra, self.claimed = things, names, run.steps, run.notes, run.claims
 
     def leaves(self):
         return [q for t in self.things for q in t.solids()]
@@ -23,7 +23,7 @@ class Result:
         return report
 
     def claims(self):
-        return [answer(c, self.loosest) for c in self.claimed]
+        return [answer(c) for c in self.claimed]
 
     def look(self):
         return checks.second_look(self.things)
@@ -34,7 +34,8 @@ def build(text, folder='.', limits=None, detail=1):
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 6000))
     try:
         with np.errstate(all='ignore'):
-            run.body(run.first_read(parse(text)), scope)
+            run.origin = (text, None)
+            run.body(run.read(text), scope)
             things = [t for t in run.frames[0] if not t.gone and t.home is None and t.holder is None]
             things = list({id(t): t for t in things}.values())
             seen = {}
@@ -48,14 +49,12 @@ def build(text, folder='.', limits=None, detail=1):
                     w.path()
         return Result([t for t in things if any(q.part is not None for q in t.whole())], scope.own, run)
     except Stop:
-        raise DanubeError(f'line {run.line}: return, break and continue need a def or a loop around them') from None
-    except EXPECTED as e:
-        where = getattr(e, 'where', [])
-        first = getattr(e, 'at', None) or (where[0][0] if where else run.line)
-        trail = ''.join(f', in {name} used on line {line}' for (_, name), line in zip(where, [w[0] for w in where[1:]] + [run.line]))
-        error = DanubeError(f'line {first}: {e}{trail}')
-        error.planned = isinstance(e, (Fail, ValueError, ZeroDivisionError, OverflowError))
-        raise error from e
+        raise DanubeError([fault(Fail('return, break and continue need a def or a loop around them', 'misplaced'), text, run.line)]) from None
+    except (Fail, *FOREIGN) as e:
+        fail = e if isinstance(e, Fail) else translated(e)
+        for one in (every := fail.found if isinstance(fail, Mistakes) else [fail]):
+            one.trail, one.source, one.file = fail.trail, fail.source, fail.file
+        raise DanubeError([fault(one, text, run.line) for one in every]) from e
 
 
 def save_obj(result, path):

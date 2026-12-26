@@ -23,6 +23,43 @@ def point_to_triangle(p, t):
     return np.where(within, np.abs(held) * np.sqrt(size), edge)
 
 
+def on_segment(p, a, b):
+    d = b - a
+    size = d @ d
+    return a + (min(1., max(0., (p - a) @ d / size)) if size > 0 else 0.) * d
+
+
+def on_triangle(p, t):
+    n = np.cross(t[1] - t[0], t[2] - t[0])
+    size = n @ n
+    if size > 0:
+        q = p - (p - t[0]) @ n / size * n
+        if all(np.cross(t[(k + 1) % 3] - t[k], q - t[k]) @ n >= 0 for k in range(3)):
+            return q
+    return min((on_segment(p, t[k], t[(k + 1) % 3]) for k in range(3)), key=lambda q: np.linalg.norm(p - q))
+
+
+def meeting(s, t):
+    found = [(p, on_triangle(p, t)) for p in s] + [(on_triangle(p, s), p) for p in t]
+    for mine, theirs, turned in ((s, t, False), (t, s, True)):
+        for k in range(3):
+            a, b = mine[k], mine[(k + 1) % 3]
+            if pierces(a[None], b[None], theirs[None])[0]:
+                n = np.cross(theirs[1] - theirs[0], theirs[2] - theirs[0])
+                x, y = (a - theirs[0]) @ n, (b - theirs[0]) @ n
+                p = a + x / (x - y) * (b - a)
+                return p, p
+            for j in range(3):
+                c, d = theirs[j], theirs[(j + 1) % 3]
+                u, v, w = b - a, d - c, a - c
+                size = (u @ u) * (v @ v) - (u @ v) ** 2
+                if size > 1e-14 * (u @ u) * (v @ v):
+                    p = a + min(1., max(0., ((u @ v) * (v @ w) - (v @ v) * (u @ w)) / size)) * u
+                    q = on_segment(p, c, d)
+                    found.append((q, p) if turned else (p, q))
+    return min(found, key=lambda pair: np.linalg.norm(pair[0] - pair[1]))
+
+
 def point_to_segment(p, a, b):
     d = b - a
     size = dot(d, d)
@@ -71,11 +108,17 @@ def box_gap(low, high, low2, high2):
 def first_guess(s, t):
     a, b = s.reshape(-1, 3), t.reshape(-1, 3)
     a, b = a[::max(1, len(a) // 1500)], b[::max(1, len(b) // 1500)]
-    return float(np.linalg.norm(a[:, None] - b[None], axis=2).min())
+    gaps = np.linalg.norm(a[:, None] - b[None], axis=2)
+    i, j = np.unravel_index(np.argmin(gaps), gaps.shape)
+    return float(gaps[i, j]), (a[i], b[j])
 
 
 def distance(s, t):
-    best = first_guess(s, t)
+    return (closest(s, t) or (None,))[0]
+
+
+def closest(s, t):
+    best, spots = first_guess(s, t)
     slack = 1e-9 * max(1, np.abs(s).max(), np.abs(t).max())
     s = s[box_gap(s.min(1), s.max(1), t.min((0, 1)), t.max((0, 1))) <= best + slack]
     t = t[box_gap(t.min(1), t.max(1), s.min((0, 1)), s.max((0, 1))) <= best + slack]
@@ -98,5 +141,8 @@ def distance(s, t):
         some = order[i:i + BLOCK]
         if gaps[some[0]] > best + slack or best == 0:
             break
-        best = min(best, float(triangle_to_triangle(s[rows[some]], t[cols[some]]).min()))
-    return best
+        far = triangle_to_triangle(s[rows[some]], t[cols[some]])
+        k = int(np.argmin(far))
+        if far[k] < best:
+            best, spots = float(far[k]), meeting(s[rows[some[k]]], t[cols[some[k]]])
+    return best, spots

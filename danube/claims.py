@@ -1,10 +1,11 @@
-from dataclasses import dataclass
+import math
+from dataclasses import asdict, dataclass
 import numpy as np
 from . import checks, measure, shapes
 from .things import Fail, Thing
 
 RELATIONS = {'touches': ({'within'}, {'within'}, True), 'apart': ({'by'}, {'by'}, True), 'inside': (set(), set(), True), 'spans': ({'axis', 'low', 'high'}, {'axis'}, False)}
-ROUNDING = 1e-6
+ROUNDING = 1e-9
 
 
 def amount(x):
@@ -36,9 +37,14 @@ class Answer:
     line: int
     claim: str
     verdict: str
-    measured: float | None
-    error: float
-    why: str
+    measured: float | None = None
+    error: float | None = None
+    change: float | None = None
+    between: tuple = ()
+    why: str = ''
+
+    def facts(self):
+        return {k: x for k, x in asdict(self).items() if x not in (None, '', ())}
 
 
 def triangles(q):
@@ -62,11 +68,43 @@ def judge(low, high, least=None, most=None):
     return "can't tell"
 
 
-def spans(claim, error):
-    points = np.concatenate([triangles(q).reshape(-1, 3) for q in claim.thing.solids()])
-    k = 'xyz'.index(claim.limits['axis'])
-    size = float(np.ptp(points[:, k]))
-    return judge(size - error, size + error, claim.limits.get('low'), claim.limits.get('high')), size, ''
+def change(size, least=None, most=None):
+    return least - size if least is not None and size < least else most - size if most is not None and size > most else 0.
+
+
+def points(q):
+    return triangles(q).reshape(-1, 3)
+
+
+def loosest(leaves):
+    return max(leaves, key=lambda q: q.error)
+
+
+def allowance(*groups):
+    far = max(float(np.abs(points(q)).max()) for side in groups for q in side)
+    return sum(loosest(side).error for side in groups) + ROUNDING * far
+
+
+def doubt(error, *groups):
+    worst = loosest([q for side in groups for q in side])
+    if math.isinf(worst.error):
+        return f'the formula used on {worst.path()}, made on line {worst.line}, cannot be measured between its points'
+    if not worst.error:
+        return 'the measurement is exactly at the limit'
+    return f'the limit is closer to the measurement than the possible error; most of it comes from {worst.path()}, made on line {worst.line}, whose mesh may be {worst.error:.3g} from its shape'
+
+
+def ranged(claim, size, error, spots, groups, least, most):
+    verdict = judge(size - error, size + error, least, most)
+    return Answer(claim.line, claim.text(), verdict, size, error, change(size, least, most), tuple(tuple(np.asarray(p, float).tolist()) for p in spots),
+                  doubt(error, *groups) if verdict == "can't tell" else '')
+
+
+def spans(claim):
+    mine, k = claim.thing.solids(), 'xyz'.index(claim.limits['axis'])
+    every = np.concatenate([points(q) for q in mine])
+    low, high = every[np.argmin(every[:, k])], every[np.argmax(every[:, k])]
+    return ranged(claim, float(high[k] - low[k]), allowance(mine, mine), (low, high), (mine,), claim.limits.get('low'), claim.limits.get('high'))
 
 
 def sides(claim):
@@ -76,42 +114,47 @@ def sides(claim):
     return [q for q in mine if q not in theirs], theirs
 
 
-def nearest(mine, theirs):
-    return measure.distance(*(np.concatenate([triangles(q) for q in side]) for side in (mine, theirs)))
+def unknown(claim, why):
+    return Answer(claim.line, claim.text(), "can't tell", why=why)
 
 
-def near(claim, error):
-    gap = nearest(*sides(claim))
-    if gap is None:
-        return "can't tell", None, 'too many faces to measure'
-    return judge(gap - error, gap + error, claim.limits.get('by'), claim.limits.get('within')), gap, ''
+def closest(mine, theirs):
+    return measure.closest(*(np.concatenate([triangles(q) for q in side]) for side in (mine, theirs)))
 
 
-def inside(claim, error):
-    mine, theirs = sides(claim)
-    holders = [q for q in theirs if not shapes.borders([tuple(p) for p in q.flat()[1]])]
-    if len(theirs) != 1 or not holders:
-        return "can't tell", None, 'the outer thing must be one closed mesh'
-    gap = nearest(mine, theirs)
-    if gap is None:
-        return "can't tell", None, 'too many faces to measure'
+def near(claim):
+    groups = sides(claim)
+    found = closest(*groups)
+    if found is None:
+        return unknown(claim, 'too many faces to measure')
+    return ranged(claim, found[0], allowance(*groups), found[1], groups, claim.limits.get('by'), claim.limits.get('within'))
+
+
+def inside(claim):
+    mine, theirs = groups = sides(claim)
+    if len(theirs) != 1 or shapes.borders([tuple(p) for p in theirs[0].flat()[1]]):
+        return unknown(claim, 'the outer thing must be one closed mesh')
+    found = closest(mine, theirs)
+    if found is None:
+        return unknown(claim, 'too many faces to measure')
     starts = []
     for q in mine:
         v, f = q.flat()[:2]
         f = [tuple(p) for p in f]
         used = np.unique([i for p in f for i in p])
         starts.append(np.asarray(v, float)[np.unique(checks.islands(f, len(v))[used])])
-    within = checks.inside(np.concatenate(starts), triangles(holders[0])).all()
+    within = checks.inside(np.concatenate(starts), triangles(theirs[0])).all()
+    gap, error, spots = found[0], allowance(*groups), tuple(tuple(np.asarray(p, float).tolist()) for p in found[1])
     if gap <= error:
-        return "can't tell" if gap or within else 'false', gap, 'the surfaces meet or nearly meet'
-    return 'true' if within else 'false', gap, ''
+        verdict, why = "can't tell" if gap or within else 'false', 'the surfaces meet or nearly meet'
+    else:
+        verdict, why = 'true' if within else 'false', '' if within else 'at least one piece lies outside'
+    return Answer(claim.line, claim.text(), verdict, gap, error, None, spots, why)
 
 
-def answer(claim, loosest):
-    error = loosest * 2 + ROUNDING
+def answer(claim):
     if gone(claim.thing) or claim.other is not None and gone(claim.other):
-        return Answer(claim.line, claim.text(), "can't tell", None, error, 'a thing was removed later')
+        return unknown(claim, 'a thing was removed later')
     if claim.other is not None and not all(sides(claim)):
-        return Answer(claim.line, claim.text(), "can't tell", None, error, 'one thing is made only of parts of the other')
-    measured = {'spans': spans, 'inside': inside}.get(claim.relation, near)(claim, error)
-    return Answer(claim.line, claim.text(), *measured[:2], error, measured[2])
+        return unknown(claim, 'one thing is made only of parts of the other')
+    return {'spans': spans, 'inside': inside}.get(claim.relation, near)(claim)

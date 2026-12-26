@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 import numpy as np
+from .shapes import Impossible
 
 SOURCE = Path(__file__).with_name('press.rs')
 YIELD = 0.00125
@@ -20,7 +21,7 @@ def ready():
     if made.exists():
         return made
     if shutil.which('rustc') is None:
-        raise ValueError('press needs the Rust compiler; install it from rustup.rs')
+        raise Impossible('press needs the Rust compiler; install it from rustup.rs')
     made.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=made.parent) as room:
         fresh = Path(room) / 'press'

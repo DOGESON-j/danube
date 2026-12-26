@@ -14,7 +14,6 @@ If claims do not help, they change or go.
 
 ## 2. Finish the core
 
-- Remove the hidden defaults in `scatter` and `push`.
 - Let a program state its own scale, error, limits and seed.
 - Move `press` out of the core and into a library.
 - A smaller core, with libraries written in Danube on top.
@@ -23,13 +22,12 @@ If claims do not help, they change or go.
 
 - More relations: above, facing, aligned, supported, reachable, visible from.
 - Claims about many things at once ("every", "none").
-- Closer error for each claim, in place of one for the whole program.
 - Relations that place things, as well as relations that check them, kept clearly apart.
 
 ## 4. Exact edits
 
 - An address for every part that survives changes elsewhere in the program.
-- A way to state one change and prove nothing else moved.
+- A way to state one change in the program and have it refused if anything else moves. (`danube report --since` already shows what moved, by name.)
 
 ## 5. More than shape
 

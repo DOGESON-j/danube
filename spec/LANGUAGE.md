@@ -10,7 +10,27 @@ A Danube file is UTF-8 text ending in `.danube`. Its grammar is a subset of Pyth
 
 **Expressions:** numbers, words in quotes, `True`, `False`, `None`, lists, tuples, tables (`{}`), arithmetic (`+ - * / // % **`), comparison (`< <= > >= == !=`), `and`, `or`, `not`, `a if test else b`, `lambda`, list comprehensions, indexing, slices without a step, `*` to spread a list, calls, and `.name`.
 
-Everything else in Python is refused with a message naming the line. A name that is already a Danube word cannot be reused.
+Everything else in Python is refused. A name that is already a Danube word cannot be reused.
+
+### Mistakes
+
+A program with a mistake makes nothing. The whole text is read before any of it runs, so every mistake that can be seen without running is reported at once. A mistake that only running can show is reported when it is met, and ends the run.
+
+A mistake has a **kind**, a text, and the exact part of the program it is about: line, column, end line, end column and that piece of text. Lines and columns count from 1, and columns count characters. The end is the place just after the last character. When it applies, a mistake also has the `setting`, what was `wanted`, what it `got`, known names `near` it, the `file`, and the `trail` of calls that led there.
+
+| Kind | Means |
+|---|---|
+| `unreadable` | the text does not follow the grammar |
+| `not-danube` | it is Python, but not Danube |
+| `misplaced` | `return`, `break` or `continue` in the wrong place |
+| `unknown-name`, `unknown-word`, `unknown-setting` | nothing has that name |
+| `taken-name` | the name is already a Danube word |
+| `missing-setting`, `too-many-settings`, `given-twice` | a call does not fit what it calls |
+| `wrong-value`, `out-of-range` | a value of the wrong sort, or a place that does not exist |
+| `impossible` | the shape or number asked for cannot exist |
+| `no-effect` | a word would have changed nothing |
+| `limit` | the run passed a limit; see section 10 |
+| `refused` | any other rule; the text says which |
 
 ## 2. Space
 
@@ -23,6 +43,8 @@ Numbers have no unit. The defaults were chosen with millimetres in mind; see sec
 A **thing** is a mesh, or a group of things. Making one adds it to the result. A thing takes the name it is first assigned to.
 
 A `def` that makes things gives back a group holding all of them, unless it returns something else. Parts are reached by name (`car.wheel`), by index from 0 (`row[0]`) or by count from 1 (`row.item(1)`).
+
+Giving a thing a second name does not copy it. After `b = a`, moving `b` moves `a`, because both names mean the same thing. `copy()` makes a separate one.
 
 A thing that is attached to another moves with it. A thing that is removed cannot be used again.
 
@@ -70,6 +92,13 @@ These act on all chosen parts when used on several (`row.items(2, 4).move(...)`)
 
 A word that would change nothing is refused, because the writer believed it would do something.
 
+`scatter` and `push` do not fill in values that shape the result:
+
+- `push` needs `edge`, from just above 0 (steep) to 1 (soft).
+- `scatter` needs `sink`. Along a sweep it also needs `turn` and `angle`.
+- `scatter` needs `seed` whenever chance is involved: over a surface, with `wobble`, or with a range for `size`.
+- `scatter` needs `within` when `toward` is given.
+
 ## 6. Words that measure
 
 `box()` gives the low and high corners, `volume()` the volume, `points()` and `faces()` the raw mesh. `item(n)` and `items(first, last)` choose parts.
@@ -108,9 +137,28 @@ Rules:
 2. **Claims are about the finished result,** wherever they are written.
 3. **There are three answers.** `true` and `false` are given only when the measurement settles it beyond the possible error. Otherwise the answer is `can't tell`, which is not a pass.
 4. **Distance is between surfaces.** A small thing floating inside a hollow one is apart from it.
-5. **The error is stated.** It is twice the loosest `error` used anywhere in the program, plus a small allowance for rounding. This is cautious: one coarse part widens the error for every claim. It covers curves and surfaces made to a given `error`. It does not cover a `solid` or a `cut` that was noted as further from its formula than asked.
+5. **The error is stated.** Every mesh carries how far its surface may lie from the shape that was written, and words that change a mesh change that number too. A claim uses the loosest mesh on each side of it, plus a small allowance for rounding. A coarse part that a claim does not mention has no effect on it.
+6. **An answer says what would settle it.** It gives the size measured, the possible error, the two points measured between, and, when a limit is missed, the `change` in that size which would meet it: more than zero to grow, less than zero to shrink. For `can't tell` it names the part and line that add most of the error. `inside` gives no `change`.
+
+What the error does not cover: the error is worked out by comparing the mesh with its formula at the middle of every edge and triangle, so a detail much smaller than the mesh can be missed. After `press` it counts only the mesh that went in, because `press` is a simulation. Places read from a mesh, such as `cup.top`, are places on the mesh as built. If a formula cannot be measured safely, the error has no limit and the answer is `can't tell`.
 
 When a thing is compared with the thing it is attached to, the attached part is left out of the holder.
+
+### Reports
+
+`danube report`, or `examine(text)` in Python, gives one JSON value. A mistake in a program is part of the report, never an exception.
+
+| Field | Holds |
+|---|---|
+| `result` | `refused`, `false`, `can't tell`, `true` or `no claims`; the worst answer wins |
+| `faults` | only when refused: each mistake with its kind, text, line and, where known, column, source and near names |
+| `claims` | each answer, as in rule 6 |
+| `notes` | what the language noticed while building |
+| `parts` | each mesh: `name`, `line`, `low`, `high`, `points`, `faces`, `closed`, `error`, `mark` |
+| `since` | only when compared with an older report: how many parts are the `same`, and the names `changed`, `new` and `gone`; `parts` then holds only the changed and new ones |
+| `left_out` | only when the whole report went to a file: how many parts were not printed |
+
+Numbers are rounded to 6 digits. `mark` is not rounded: it comes from the exact points, faces and place of the part, and has the same limits as a fingerprint. An `error` of `null` has no limit. A report holds facts about shape. It does not say whether a thing looks right.
 
 ## 9. Sameness
 
@@ -126,9 +174,9 @@ A run stops with a message when it passes a limit on steps, points, nesting, lis
 
 These are choices we do not think are right yet. They are listed so nobody mistakes them for principles.
 
-- **Hidden defaults.** `scatter` turns by 137.5 degrees, leans by 60 and sinks by 1 unless told otherwise; `push` has a soft edge. The writer never said so, which goes against the first idea of the language.
 - **A default error of 0.1** suits millimetres and nothing else.
 - **`press` knows about steel.** It does not belong in the core.
 - **Limits and detail live outside the program,** so the text alone does not fully fix the result.
+- **`sweep` with `radius` and `closed=False`** leaves a slot whose width depends on `error`, so there `error` changes the shape and not only how closely it is followed.
 - **Four relations** are far too few to describe space.
 - **Shape only.** There is no colour, material, light, camera or time.

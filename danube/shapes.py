@@ -3,6 +3,10 @@ from functools import lru_cache
 import numpy as np
 
 
+class Impossible(ValueError):
+    pass
+
+
 def unit(v):
     v = np.asarray(v, float)
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
@@ -86,7 +90,7 @@ def spline(points, closed=False, knots=None):
         p = np.vstack([p, p[:1]])
     h = np.linalg.norm(np.diff(p, axis=0), axis=1) if knots is None else np.diff(knots)
     if (h <= 0).any():
-        raise ValueError('two neighbouring curve points are the same')
+        raise Impossible('two neighbouring curve points are the same')
     t, n = np.concatenate([[0], np.cumsum(h)]), len(p)
     if n == 2:
         m = np.zeros_like(p)
@@ -129,7 +133,7 @@ def bisect(nodes, wide, room):
         nodes = np.append(start + np.repeat(np.diff(nodes) / parts, parts) * along, nodes[-1])
         fresh = np.repeat(parts > 1, parts)
         if np.diff(nodes).min() < (nodes[-1] - nodes[0]) * 1e-7:
-            raise ValueError('the formula jumps or has an endless spike, so no mesh can follow it')
+            raise Impossible('the formula jumps or has an endless spike, so no mesh can follow it')
     return nodes
 
 
@@ -144,7 +148,7 @@ def follow(rule, nodes, error, step, room):
         a, b = rule(low), rule(high)
         off = np.max([off_line(rule(low + (high - low) * k), a, b) for k in (.21, .5, .83)], 0)
         if not np.isfinite(off).all():
-            raise ValueError('the formula has no value somewhere in its range')
+            raise Impossible('the formula has no value somewhere in its range')
         return np.maximum(np.sqrt(off / error), np.linalg.norm(b - a, axis=-1) / step)
     return bisect(np.asarray(nodes, float), wide, room)
 
@@ -185,7 +189,7 @@ def through(curves, ring=False):
     ends = np.vstack([some, some[:1]]) if ring else some
     knots = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(ends, axis=0), axis=2).mean(1))])
     if (np.diff(knots) <= 0).any():
-        raise ValueError('two neighbouring curves are the same')
+        raise Impossible('two neighbouring curves are the same')
 
     def rule(u, v):
         r = rows(v)
@@ -202,7 +206,7 @@ def patch(rule, us, vs, error, step, room):
             def get(x):
                 p = rule(side, x).transpose(1, 0, 2) if flip else rule(x, side)
                 if not np.isfinite(p).all():
-                    raise ValueError('the formula has no value somewhere in its range')
+                    raise Impossible('the formula has no value somewhere in its range')
                 return p
             a, b = get(low), get(high)
             off = np.max([off_line(get(low + (high - low) * k), a, b).max(1) for k in (.21, .5, .83)], 0)
@@ -222,7 +226,7 @@ def patch(rule, us, vs, error, step, room):
         us = np.sort(np.concatenate([us, (us[:-1] + us[1:])[bad.any(1)] / 2]))
         vs = np.sort(np.concatenate([vs, (vs[:-1] + vs[1:])[bad.any(0)] / 2]))
         room(len(us) * len(vs))
-    raise ValueError(f'the mesh stays {off.max():.3g} mm away from the formula')
+    raise Impossible(f'the mesh stays {off.max():.3g} mm away from the formula')
 
 
 def zipped(p, near):
@@ -285,6 +289,63 @@ def borders(faces):
     return [e for e in seen if (e[1], e[0]) not in seen]
 
 
+def stretch(before, after, faces):
+    pair = edges_of(faces)[4]
+    a, b = (np.linalg.norm(x[pair[:, 0]] - x[pair[:, 1]], axis=1) for x in (before, after))
+    real = a > 0
+    return max(1., float((b[real] / a[real]).max())) if real.any() else 1.
+
+
+def lean(v, faces, error):
+    if not error:
+        return 0.
+    t, n = fans(faces), normals(v, faces)
+    corners = v[t]
+    flat = unit(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]))
+    short = np.linalg.norm(corners - np.roll(corners, 1, 1), axis=2).min(1)
+    off = np.linalg.norm(n[t] - flat[:, None], axis=2).max(1)
+    return float(np.minimum(off, 4 * error / np.maximum(short, 1e-300)).max())
+
+
+def layers(v, f, error):
+    n = len(v) // 2
+    faces = [q for q in f if max(q) < n]
+    far = float(np.linalg.norm(v[n:] - v[:n], axis=1).max())
+    return error * stretch(v[:n], v[n:], faces) + far * lean(v[:n], faces, error)
+
+
+def flatness(radius, sides):
+    return radius * (1 - math.cos(math.pi / sides))
+
+
+def sag(rows, ring):
+    p = np.concatenate([rows[-1:], rows, rows[:2]]) if ring else rows
+    if len(p) < 3:
+        return 0.
+    long = np.linalg.norm(np.diff(p, axis=0), axis=2)
+    step = np.maximum(long.max(1), 1e-300)[:, None, None]
+    bend = np.linalg.norm(2 * np.diff(np.diff(p, axis=0) / step, axis=0) / (step[:-1] + step[1:]), axis=2).max(1)
+    return float((np.maximum(step[:-1], step[1:])[:, 0, 0] ** 2 * bend).max() / 8)
+
+
+def skew(rows, ring, closed):
+    p = np.concatenate([rows, rows[:1]]) if ring else rows
+    p = np.concatenate([p, p[:, :1]], 1) if closed else p
+    lift = p[1:, 1:] - p[1:, :-1] - p[:-1, 1:] + p[:-1, :-1]
+    flat = unit(np.cross(p[1:, 1:] - p[:-1, :-1], p[1:, :-1] - p[:-1, 1:]))
+    return float(np.abs((lift * flat).sum(2)).max()) / 4
+
+
+def bulge(before, after, faces, again):
+    t = fans(faces)
+    pair = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1), axis=0)
+    n = normals(before, faces)
+
+    def middles(x):
+        return np.concatenate([x[pair].mean(1), x[t].mean(1)])
+    return float(np.linalg.norm(again(middles(before), unit(middles(n))) - middles(after), axis=1).max())
+
+
 def shell(v, f, thickness):
     n = len(v)
     f = [tuple(map(int, q)) for q in f]
@@ -329,7 +390,7 @@ def sweep(path, outline, error, step, room, ring=False, scale=None, twist=0, smo
     after = np.roll(spine, -1, 0) if ring else np.vstack([spine[1:], 2 * spine[-1] - spine[-2]])
     come, go = unit(spine - before), unit(after - spine)
     if ((come * go).sum(1) < -.999).any():
-        raise ValueError('the path doubles back on itself')
+        raise Impossible('the path doubles back on itself')
     t = unit(come + go)
     first = np.array([0., 0., 1.]) if abs(t[0, 2]) < .9 else np.array([1., 0., 0.])
     up = [unit(first - t[0] * (first @ t[0]))]
@@ -347,7 +408,7 @@ def sweep(path, outline, error, step, room, ring=False, scale=None, twist=0, smo
     b = np.cross(t, a)
     size = np.ones(n) if scale is None else np.broadcast_to(np.asarray(scale(s), float), (n,))
     if (size <= 0).any():
-        raise ValueError('scale must stay above zero')
+        raise Impossible('scale must stay above zero')
     o = np.asarray(outline, float)
     off = size[:, None, None] * (o[None, :, :1] * a[:, None] + o[None, :, 1:2] * b[:, None])
     bend = unit(go - come)
@@ -378,7 +439,7 @@ def lathe(profile, sides):
     f = grid(n, sides, ring, True).tolist() + ends
     v, f, _ = squeeze(v, f, index)
     if not f:
-        raise ValueError('that makes an empty mesh')
+        raise Impossible('that makes an empty mesh')
     return outward(v, f)
 
 
@@ -388,7 +449,7 @@ def cut(v, faces, rule):
     def ask(p):
         d = np.broadcast_to(np.asarray(rule(*p.T), float), (len(p),))
         if not np.isfinite(d).all():
-            raise ValueError('the formula has no value somewhere on the thing')
+            raise Impossible('the formula has no value somewhere on the thing')
         return d
     keep = ask(v) < 0
     if keep.all() or not keep.any():
@@ -463,7 +524,7 @@ def rings(edges):
     after = {}
     for a, b in edges:
         if a in after:
-            raise ValueError('the cut edge touches itself, so it cannot be filled')
+            raise Impossible('the cut edge touches itself, so it cannot be filled')
         after[a] = b
     out = []
     while after:
@@ -473,7 +534,7 @@ def rings(edges):
         while k != first:
             ring.append(k)
             if k not in after:
-                raise ValueError('the cut edge is not a closed ring, so it cannot be filled; the thing has open borders')
+                raise Impossible('the cut edge is not a closed ring, so it cannot be filled; the thing has open borders')
             k = after.pop(k)
         out.append(ring)
     return out
@@ -487,7 +548,7 @@ def cap(v, edges):
     normal = axes[2]
     size = np.ptp(v[every], axis=0).max()
     if np.abs((v[every] - centre) @ normal).max() > size * 1e-6 + 1e-9:
-        raise ValueError('fill needs a flat cut; use a solid for a curved one')
+        raise Impossible('fill needs a flat cut; use a solid for a curved one')
     x, y = axes[0], np.cross(normal, axes[0])
     flat = np.column_stack([(v - centre) @ x, (v - centre) @ y])
 
@@ -529,7 +590,7 @@ def bridge(flat, poly, hole):
     x = np.where(x >= m[0] - 1e-12, x, np.inf)
     k = int(np.argmin(x))
     if not np.isfinite(x[k]):
-        raise ValueError('a hole in the cut lies outside its edge')
+        raise Impossible('a hole in the cut lies outside its edge')
     n = len(poly)
     pick = k if a[k, 0] > b[k, 0] else (k + 1) % n
     spot, p = np.array([x[k], m[1]]), flat[poly[pick]]
@@ -562,7 +623,7 @@ def clip(flat, poly):
         else:
             idle, k = idle + 1, (k + 1) % n
             if idle > 2 * n:
-                raise ValueError('the cut edge crosses itself, so it cannot be filled')
+                raise Impossible('the cut edge crosses itself, so it cannot be filled')
     return out + [tuple(poly)]
 
 
@@ -756,14 +817,14 @@ def solid(rule, low, high, cell, error=None, room=lambda n: None):
     def ask(p):
         d = np.broadcast_to(np.asarray(rule(*p.T), float), (len(p),))
         if not np.isfinite(d).all():
-            raise ValueError('the formula has no value somewhere in its box')
+            raise Impossible('the formula has no value somewhere in its box')
         return d
     y, z = (k.ravel() for k in np.meshgrid(axes[1], axes[2], indexing='ij'))
     s = np.array([ask(np.column_stack([np.full(len(y), x), y, z])) < 0 for x in axes[0]]).reshape(n)
     if not s.any():
-        raise ValueError('the solid is empty inside its box')
+        raise Impossible('the solid is empty inside its box')
     if any(np.take(s, i, axis=k).any() for k in range(3) for i in (0, -1)):
-        raise ValueError('the solid is cut off by its box; make low and high larger')
+        raise Impossible('the solid is cut off by its box; make low and high larger')
     spots, axis, starts = [], [], []
     for k in range(3):
         a, b = [slice(None)] * 3, [slice(None)] * 3
