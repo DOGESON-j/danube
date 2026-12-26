@@ -323,11 +323,9 @@ def test_random_damage_never_escapes():
             kept += 1
         except DanubeError as e:
             refused += 1
-            if not getattr(e, 'planned', True):
-                surprises.append((type(e.__cause__).__name__, str(e)[:110]))
-    print(f'fuzz: {kept} built, {refused} refused, {len(surprises)} refused with a plain Python message')
-    for s in sorted(set(surprises))[:12]:
-        print('   ', s)
+            surprises += [f'{f.kind}: {f.text[:110]}' for f in e.faults if f.line < 1 or re.search('object|NoneType|ufunc|keyword|argument|dtype|broadcast', f.text)]
+    print(f'fuzz: {kept} built, {refused} refused')
+    assert not surprises
 
 
 def test_press_keeps_the_length_of_steel_and_leaves_a_dent():

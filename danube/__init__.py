@@ -1,6 +1,6 @@
 from .fingerprint import fingerprint
-from .language import DanubeError
+from .faults import DanubeError, Fault
 from .program import build, save
 
 __version__ = '0.1.0'
-__all__ = ['DanubeError', 'build', 'fingerprint', 'save', '__version__']
+__all__ = ['DanubeError', 'Fault', 'build', 'fingerprint', 'save', '__version__']

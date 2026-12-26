@@ -38,7 +38,10 @@ def main(argv=None):
         top.error('the output must end in .obj or .npz')
     try:
         made = build(asked.file.read_text(encoding='utf-8'), asked.file.resolve().parent, detail=asked.detail)
-    except (DanubeError, OSError, UnicodeDecodeError) as e:
+    except DanubeError as e:
+        print(e.shown(), file=sys.stderr)
+        return 2
+    except (OSError, UnicodeDecodeError) as e:
         print(e, file=sys.stderr)
         return 2
     if asked.job == 'check':

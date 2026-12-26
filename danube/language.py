@@ -3,15 +3,24 @@ import inspect
 import math
 import operator
 import os
-from functools import partial
+from pathlib import Path
 import numpy as np
 from . import press, shapes
 from .claims import Claim
+from .faults import DanubeError as DanubeError, close, perhaps
+from .reading import foreign, misfit, mistakes, pointed
 from .things import Fail, Mark, Thing, chance, join, nearest
 
+FOREIGN = (ValueError, TypeError, KeyError, IndexError, ZeroDivisionError, OverflowError, AttributeError, RecursionError, MemoryError, FloatingPointError)
+MISUSED = (ValueError, TypeError, KeyError, IndexError, AttributeError)
 
-class DanubeError(Exception):
-    pass
+PLAIN = (('positional argument', 'unnamed setting'), ('keyword argument', 'named setting'), ('argument', 'setting'), ('keyword', 'name'))
+
+
+class Mistakes(Fail):
+    def __init__(self, found):
+        super().__init__(str(found[0]), found[0].kind)
+        self.found, self.node = found, found[0].node
 
 
 class Stop(Exception):
@@ -22,6 +31,38 @@ class Stop(Exception):
 BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}
 COMPARE = {ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge, ast.Eq: operator.eq, ast.NotEq: operator.ne}
 LIMITS = {'steps': 3_000_000, 'points': 12_000_000, 'depth': 60, 'list': 1_000_000, 'things': 20_000}
+
+
+def translated(e):
+    if isinstance(e, shapes.Impossible):
+        return Fail(str(e), 'impossible')
+    if isinstance(e, ZeroDivisionError):
+        return Fail('this divides by zero', 'impossible')
+    if isinstance(e, OverflowError):
+        return Fail('a number became too large', 'impossible')
+    if isinstance(e, (RecursionError, MemoryError)):
+        return Fail('this is nested too deeply' if isinstance(e, RecursionError) else 'this needs more memory than there is', 'limit')
+    return Fail('this cannot be worked out with these values', 'wrong-value')
+
+
+def told(x):
+    if isinstance(x, str):
+        return f'the word "{x[:60]}"'
+    if isinstance(x, Def):
+        return 'a rule'
+    if isinstance(x, Many):
+        return f'{len(x.things)} things'
+    if isinstance(x, Mark):
+        return f'the place {x.name}'
+    if isinstance(x, Thing):
+        return f'the thing {x.path()}'
+    if isinstance(x, np.ndarray):
+        return 'a number for every point'
+    if isinstance(x, (list, dict)):
+        return f'a {"list" if isinstance(x, list) else "table"} of {len(x)}'
+    if isinstance(x, tuple):
+        return f'({", ".join(map(told, x[:6]))}{", ..." if len(x) > 6 else ""})'
+    return str(x)[:60] if x is None or isinstance(x, (bool, int, float)) else 'a Danube word'
 
 
 def simple(x):
@@ -47,14 +88,14 @@ def wants(op, name, x, kind):
         words = {'size': 'a number above zero', 'point': 'a point such as (10, 20) or (10, 20, 30)', 'point3': 'three numbers', 'spread': 'a size above zero',
                  'whole': 'a whole number of 1 or more', 'yes': 'True or False', 'word': 'a word in quotes', 'points2': 'a list of (a, b) points',
                  'points3': 'a list of (x, y, z) points', 'number': 'a number'}
-        raise Fail(f'{op}: {name} must be {words[kind]}, not {str(x)[:60]}')
+        raise Fail(f'{op}: {name} must be {words[kind]}, not {told(x)}', 'wrong-value', setting=name, wanted=words[kind], got=told(x))
     return x
 
 
 def stated(op, **values):
     missing = [f'{name}=' for name, value in values.items() if value is None]
     if missing:
-        raise Fail(f'{op} needs {", ".join(missing)}; Danube does not choose a value for you')
+        raise Fail(f'{op} needs {", ".join(missing)}; Danube does not choose a value for you', 'missing-setting', setting=missing[0][:-1])
 
 
 class Def:
@@ -75,7 +116,7 @@ class Run:
     def __init__(self, folder, limits=None, detail=1):
         self.folder, self.limits, self.trail, self.detail, self.notes = folder, {**LIMITS, **(limits or {})}, (), detail, []
         self.steps = self.depth = self.points = self.count = 0
-        self.frames, self.line, self.claims, self.loosest = [[]], 0, [], 0
+        self.frames, self.line, self.claims, self.loosest, self.known = [[]], 0, [], 0, {}
         self.words = {n[5:]: getattr(self, n) for n in dir(self) if n.startswith('make_')}
         self.verbs = {n[3:]: getattr(self, n) for n in dir(self) if n.startswith('do_')}
         self.words.update({k: self.lift(f) for k, f in {'sin': np.sin, 'cos': np.cos, 'tan': np.tan, 'exp': np.exp, 'log': np.log, 'sqrt': np.sqrt, 'atan2': np.arctan2,
@@ -104,82 +145,96 @@ class Run:
     def range(self, *a):
         r = range(*a)
         if len(r) > self.limits['list']:
-            raise Fail('the range is too long')
+            raise Fail('the range is too long', 'limit')
         return list(r)
 
     def tick(self, node, cost=1):
         self.steps += cost
         self.line = getattr(node, 'lineno', self.line)
         if self.steps > self.limits['steps']:
-            raise Fail('the program runs too long; it may never finish')
+            raise Fail('the program runs too long; it may never finish', 'limit')
 
     def room(self, n):
         if self.points + n > self.limits['points']:
-            raise Fail(f'this would make about {int(self.points + n):,} points; the limit is {self.limits["points"]:,}. Use a larger step')
+            raise Fail(f'this would make about {int(self.points + n):,} points; the limit is {self.limits["points"]:,}. Use a larger step', 'limit')
 
     def value(self, node, scope):
-        self.tick(node)
-        kind = type(node)
-        if kind is ast.Constant:
-            if isinstance(node.value, (int, float, str, bool, type(None))):
-                return node.value
-            raise Fail('that kind of value is not allowed')
-        if kind is ast.Name:
-            if node.id in scope:
-                return scope[node.id]
-            if node.id == 'pi':
-                return math.pi
-            if node.id in self.words:
-                return self.words[node.id]
-            raise Fail(f'{node.id} is not known here')
-        if kind is ast.List:
-            return self.several(node.elts, scope)
-        if kind is ast.Tuple:
-            return tuple(self.several(node.elts, scope))
-        if kind is ast.Dict:
-            return self.table(node, scope)
-        if kind is ast.UnaryOp:
-            x = self.value(node.operand, scope)
-            return not x if isinstance(node.op, ast.Not) else -x if isinstance(node.op, ast.USub) else +x
-        if kind is ast.BinOp:
-            return self.binary(node, self.value(node.left, scope), self.value(node.right, scope))
-        if kind is ast.Compare:
-            left, out = self.value(node.left, scope), True
-            for op, right in zip(node.ops, node.comparators):
-                right = self.value(right, scope)
-                if type(op) not in COMPARE:
-                    raise Fail('use < <= > >= == != to compare')
-                now = COMPARE[type(op)](left, right)
-                out = out & now if isinstance(now, np.ndarray) or isinstance(out, np.ndarray) else bool(out and now)
-                left = right
-            return out
-        if kind is ast.BoolOp:
-            for n in node.values:
-                x = self.value(n, scope)
-                if self.true(x) != isinstance(node.op, ast.And):
-                    return x
-            return x
-        if kind is ast.IfExp:
-            return self.value(node.body if self.true(self.value(node.test, scope)) else node.orelse, scope)
-        if kind is ast.Lambda:
-            return Def('lambda', node.args, node.body, scope, True)
-        if kind in (ast.ListComp, ast.GeneratorExp):
-            return self.comprehend(node, scope)
-        if kind is ast.Subscript:
-            return self.pick(node, scope)
-        if kind is ast.Attribute:
-            owner = self.value(node.value, scope)
-            if isinstance(owner, Mark) and node.attr in ('at', 'facing'):
-                return tuple(getattr(owner, node.attr).tolist())
-            shared = owner if isinstance(owner, dict) else owner.defs if isinstance(owner, Thing) else {}
-            if plain(shared.get(node.attr)):
-                return shared[node.attr]
-            if isinstance(owner, Thing):
-                return self.alive(owner).find(node.attr)
-            raise Fail(f'.{node.attr} is not allowed here')
-        if kind is ast.Call:
-            return self.call(node, scope)
-        raise Fail(f'{kind.__name__} is not part of Danube')
+        try:
+            self.tick(node)
+            kind = type(node)
+            if kind is ast.Constant:
+                if isinstance(node.value, (int, float, str, bool, type(None))):
+                    return node.value
+                raise Fail('that kind of value is not allowed')
+            if kind is ast.Name:
+                if node.id in scope:
+                    return scope[node.id]
+                if node.id == 'pi':
+                    return math.pi
+                if node.id in self.words:
+                    return self.words[node.id]
+                near = close(node.id, [*scope.names(), *self.words])
+                raise Fail(f'{node.id} is not known here{perhaps(near)}', 'unknown-name', got=node.id, near=near)
+            if kind is ast.List:
+                return self.several(node.elts, scope)
+            if kind is ast.Tuple:
+                return tuple(self.several(node.elts, scope))
+            if kind is ast.Dict:
+                return self.table(node, scope)
+            if kind is ast.UnaryOp:
+                x = self.value(node.operand, scope)
+                if isinstance(node.op, ast.Not):
+                    return not self.true(x)
+                if not isinstance(x, (int, float, np.ndarray)):
+                    raise Fail(f'arithmetic needs numbers, not {told(x)}', 'wrong-value', wanted='a number', got=told(x))
+                return -x if isinstance(node.op, ast.USub) else +x
+            if kind is ast.BinOp:
+                return self.binary(node, self.value(node.left, scope), self.value(node.right, scope))
+            if kind is ast.Compare:
+                left, out = self.value(node.left, scope), True
+                for op, right in zip(node.ops, node.comparators):
+                    right = self.value(right, scope)
+                    if type(op) not in COMPARE:
+                        raise Fail('use < <= > >= == != to compare')
+                    try:
+                        now = COMPARE[type(op)](left, right)
+                    except TypeError:
+                        raise Fail(f'{told(left)} and {told(right)} have no order', 'wrong-value') from None
+                    out = out & now if isinstance(now, np.ndarray) or isinstance(out, np.ndarray) else bool(out and now)
+                    left = right
+                return out
+            if kind is ast.BoolOp:
+                for n in node.values:
+                    x = self.value(n, scope)
+                    if self.true(x) != isinstance(node.op, ast.And):
+                        return x
+                return x
+            if kind is ast.IfExp:
+                return self.value(node.body if self.true(self.value(node.test, scope)) else node.orelse, scope)
+            if kind is ast.Lambda:
+                return Def('lambda', node.args, node.body, scope, True)
+            if kind in (ast.ListComp, ast.GeneratorExp):
+                return self.comprehend(node, scope)
+            if kind is ast.Subscript:
+                return self.pick(node, scope)
+            if kind is ast.Attribute:
+                owner = self.value(node.value, scope)
+                if isinstance(owner, Mark) and node.attr in ('at', 'facing'):
+                    return tuple(getattr(owner, node.attr).tolist())
+                shared = owner if isinstance(owner, dict) else owner.defs if isinstance(owner, Thing) else {}
+                if plain(shared.get(node.attr)):
+                    return shared[node.attr]
+                if isinstance(owner, Thing):
+                    return self.alive(owner).find(node.attr)
+                raise Fail(f'.{node.attr} is not allowed here')
+            if kind is ast.Call:
+                return self.call(node, scope)
+            raise foreign(node)
+        except Fail as e:
+            self.place(e, node)
+            raise
+        except FOREIGN as e:
+            raise self.place(translated(e), node) from e
 
     def several(self, nodes, scope):
         out = []
@@ -187,7 +242,7 @@ class Run:
             if isinstance(n, ast.Starred):
                 out.extend(self.items(self.value(n.value, scope)))
                 if len(out) > self.limits['list']:
-                    raise Fail('the list is too long')
+                    raise Fail('the list is too long', 'limit')
             else:
                 out.append(self.value(n, scope))
         return out
@@ -218,8 +273,9 @@ class Run:
                 self.tick(node, len(a) // 100 + len(b) // 100)
                 return a + b
             raise Fail('lists can only be joined with + to the same kind')
-        if not all(isinstance(x, (int, float, np.ndarray)) for x in (a, b)):
-            raise Fail('arithmetic needs numbers')
+        odd = [x for x in (a, b) if not isinstance(x, (int, float, np.ndarray))]
+        if odd:
+            raise Fail(f'arithmetic needs numbers, not {told(odd[0])}', 'wrong-value', wanted='a number', got=told(odd[0]))
         if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
             self.tick(node, max(np.size(a), np.size(b)) // 10000)
             a, b = (float(x) if isinstance(x, int) else x for x in (a, b))
@@ -295,6 +351,13 @@ class Run:
             return x[spot]
         if not isinstance(x, (list, tuple)):
             raise Fail('[ ] needs a list, a table or a thing with parts')
+        if isinstance(spot, slice):
+            if not all(n is None or isinstance(n, int) for n in (spot.start, spot.stop)):
+                raise Fail('a slice needs whole numbers', 'wrong-value')
+        elif not isinstance(spot, int):
+            raise Fail(f'a list is counted with whole numbers, not {told(spot)}', 'wrong-value', wanted='a whole number', got=told(spot))
+        elif not -len(x) <= spot < len(x):
+            raise Fail(f'the list has {len(x)} values, counted from 0, so there is no [{spot}]', 'out-of-range', got=str(spot))
         return x[spot]
 
     def alive(self, t):
@@ -315,7 +378,7 @@ class Run:
             owner, name = self.value(node.func.value, scope), node.func.attr
             if isinstance(owner, list) and name == 'append' and len(args) == 1 and not named:
                 if len(owner) >= self.limits['list']:
-                    raise Fail('the list is too long')
+                    raise Fail('the list is too long', 'limit')
                 return owner.append(args[0])
             if isinstance(owner, dict):
                 if name not in owner:
@@ -328,31 +391,27 @@ class Run:
             if isinstance(owner, Thing) and name in owner.defs:
                 return self.use_def(owner.defs[name], args, named, node)
             if name not in self.verbs:
-                raise Fail(f'{name} is not a word; the words are {", ".join(sorted(self.verbs))}')
-            return fit(name, partial(self.verbs[name], owner, things), args, named)
+                near = close(name, [*self.verbs, *getattr(owner, 'defs', {})])
+                raise Fail(f'{name} is not a word{perhaps(near) or "; the words are " + ", ".join(sorted(self.verbs))}', 'unknown-word', got=name, near=near)
+            return self.fit(name, self.verbs[name], args, named, (owner, things))
         return self.use_def(self.value(node.func, scope), args, named, node)
 
     def use_def(self, f, args, named, node):
         if not isinstance(f, Def):
             if not callable(f):
                 raise Fail('that is not something you can call')
-            return simple(fit(getattr(node.func, 'id', 'that') if isinstance(node, ast.Call) else 'that', f, args, named))
-        if len(args) > len(f.names):
-            raise Fail(f'{f.name} takes {len(f.names)} settings, not {len(args)}')
-        given = dict(zip(f.names, args))
-        for k, v in named.items():
-            if k not in f.names or k in given:
-                raise Fail(f'{f.name} has no setting {k}' if k not in f.names else f'{k} was given twice')
-            given[k] = v
-        scope = Scope(f.scope)
+            return simple(self.fit(getattr(getattr(node, 'func', None), 'id', 'that'), f, args, named))
         late = dict(zip(f.names[len(f.names) - len(f.defaults):], f.defaults))
+        wrong = misfit(f.name, (f.names, set(f.names) - set(late), False, False), len(args), named)
+        if wrong:
+            raise wrong
+        given = {**dict(zip(f.names, args)), **named}
+        scope = Scope(f.scope)
         for n in f.names:
-            if n not in given and n not in late:
-                raise Fail(f'{f.name} needs {n}')
             scope.own[n] = given[n] if n in given else self.value(late[n], f.scope)
         self.depth += 1
         if self.depth > self.limits['depth']:
-            raise Fail(f'{f.name} calls itself too many times')
+            raise Fail(f'{f.name} calls itself too many times', 'limit')
         called = getattr(node, 'lineno', 0)
         try:
             if f.single:
@@ -367,9 +426,7 @@ class Run:
                 out = s.value
             return self.wrap(out, self.frames.pop())
         except Fail as e:
-            if not hasattr(e, 'where'):
-                e.where = []
-            e.where.append((self.line, f.name))
+            e.trail.append((f.name, called))
             self.line = called
             raise
         finally:
@@ -397,18 +454,43 @@ class Run:
             if seen[t.name] > 1:
                 t.name = f'{t.name}~{seen[t.name]}'
 
-    def first_read(self, body):
-        nodes = [n for part in body for n in ast.walk(part)]
-        given = {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)} | {n.arg for n in nodes if isinstance(n, ast.arg)} | {n.name for n in nodes if isinstance(n, ast.FunctionDef)}
-        borrows = any(isinstance(n, ast.Name) and n.id == 'use' for n in nodes)
-        for n in nodes:
-            if isinstance(n, ast.Name):
-                taken = isinstance(n.ctx, ast.Store) and (n.id in self.words or n.id == 'pi')
-                if taken or not borrows and n.id not in given and n.id not in self.words and n.id != 'pi':
-                    f = Fail(f'{n.id} is already a Danube word; pick another name' if taken else f'{n.id} is not known here')
-                    f.at = n.lineno
-                    raise f
+    def takes(self, name, f):
+        if name not in self.known:
+            try:
+                every = list(inspect.signature(f).parameters.values())[2 if f == self.verbs.get(name) else 0:]
+            except ValueError:
+                self.known[name] = None
+                return None
+            plain_ones = [p for p in every if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+            kinds = {p.kind for p in every}
+            self.known[name] = [p.name for p in plain_ones], {p.name for p in plain_ones if p.default is p.empty}, inspect.Parameter.VAR_POSITIONAL in kinds, inspect.Parameter.VAR_KEYWORD in kinds
+        return self.known[name]
+
+    def place(self, fail, node):
+        if fail.node is None:
+            func = getattr(node, 'func', None)
+            name, known = (func.attr, self.verbs) if isinstance(func, ast.Attribute) else (getattr(func, 'id', None), self.words)
+            fail.node = pointed(node, fail, self.takes(name, known[name]) if name in known else None)
+        return fail
+
+    def read(self, text):
+        body = parse(text)
+        found = mistakes(body, self.words, self.verbs, self.takes)
+        if found:
+            raise Mistakes(found)
         return body
+
+    def fit(self, name, f, args, named, before=()):
+        takes = self.takes(name, f) if f in (self.words.get(name), self.verbs.get(name)) else None
+        wrong = takes and misfit(name, takes, len(args), named)
+        if wrong:
+            raise wrong
+        try:
+            return f(*before, *args, **named)
+        except shapes.Impossible:
+            raise
+        except MISUSED as e:
+            raise Fail(f'{name} cannot use {", ".join(map(told, [*args, *named.values()])) or "nothing"}', 'wrong-value') from e
 
     def assign(self, target, x, scope, named=True):
         if isinstance(target, ast.Name):
@@ -419,47 +501,53 @@ class Run:
             scope.own[target.id] = x
         elif isinstance(target, (ast.Tuple, ast.List)):
             if not isinstance(x, (list, tuple)) or len(x) != len(target.elts):
-                raise Fail('the number of names and values differ')
+                raise Fail(f'{len(target.elts)} names cannot be set from {told(x)}', 'wrong-value', wanted=f'{len(target.elts)} values', got=told(x))
             for t, y in zip(target.elts, x):
                 self.assign(t, y, scope, named)
         else:
             raise Fail('only a plain name can be set')
 
     def body(self, nodes, scope):
-        for node in nodes:
-            self.tick(node)
-            kind = type(node)
-            if kind is ast.Assign:
-                x = self.value(node.value, scope)
-                for t in node.targets:
-                    self.assign(t, x, scope)
-            elif kind is ast.AugAssign:
-                self.assign(node.target, self.binary(node, self.value(node.target, scope), self.value(node.value, scope)), scope)
-            elif kind is ast.Expr:
-                x = self.value(node.value, scope)
-                if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == 'use':
-                    self.spill(x, scope)
-            elif kind is ast.For and not node.orelse:
-                for x in self.items(self.value(node.iter, scope)):
-                    self.assign(node.target, x, scope, False)
-                    if self.loop(node.body, scope):
-                        break
-            elif kind is ast.While and not node.orelse:
-                while self.true(self.value(node.test, scope)):
-                    if self.loop(node.body, scope):
-                        break
-            elif kind is ast.If:
-                self.body(node.body if self.true(self.value(node.test, scope)) else node.orelse, scope)
-            elif kind is ast.FunctionDef and not node.decorator_list:
-                if node.name in self.words or node.name in self.verbs:
-                    raise Fail(f'{node.name} is already a Danube word; pick another name')
-                scope.own[node.name] = Def(node.name, node.args, node.body, scope, False)
-            elif kind is ast.Return:
-                raise Stop('return', None if node.value is None else self.value(node.value, scope))
-            elif kind in (ast.Break, ast.Continue):
-                raise Stop('break' if kind is ast.Break else 'continue')
-            elif kind is not ast.Pass:
-                raise Fail(f'{kind.__name__} is not part of Danube')
+        try:
+            for node in nodes:
+                self.tick(node)
+                kind = type(node)
+                if kind is ast.Assign:
+                    x = self.value(node.value, scope)
+                    for t in node.targets:
+                        self.assign(t, x, scope)
+                elif kind is ast.AugAssign:
+                    self.assign(node.target, self.binary(node, self.value(node.target, scope), self.value(node.value, scope)), scope)
+                elif kind is ast.Expr:
+                    x = self.value(node.value, scope)
+                    if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == 'use':
+                        self.spill(x, scope)
+                elif kind is ast.For and not node.orelse:
+                    for x in self.items(self.value(node.iter, scope)):
+                        self.assign(node.target, x, scope, False)
+                        if self.loop(node.body, scope):
+                            break
+                elif kind is ast.While and not node.orelse:
+                    while self.true(self.value(node.test, scope)):
+                        if self.loop(node.body, scope):
+                            break
+                elif kind is ast.If:
+                    self.body(node.body if self.true(self.value(node.test, scope)) else node.orelse, scope)
+                elif kind is ast.FunctionDef and not node.decorator_list:
+                    if node.name in self.words or node.name in self.verbs:
+                        raise Fail(f'{node.name} is already a Danube word; pick another name')
+                    scope.own[node.name] = Def(node.name, node.args, node.body, scope, False)
+                elif kind is ast.Return:
+                    raise Stop('return', None if node.value is None else self.value(node.value, scope))
+                elif kind in (ast.Break, ast.Continue):
+                    raise Stop('break' if kind is ast.Break else 'continue')
+                elif kind is not ast.Pass:
+                    raise foreign(node)
+        except Fail as e:
+            self.place(e, node)
+            raise
+        except FOREIGN as e:
+            raise self.place(translated(e), node) from e
 
     def loop(self, nodes, scope):
         try:
@@ -484,7 +572,7 @@ class Run:
         t.line = t.line or self.line
         self.count += 1
         if self.count > self.limits['things']:
-            raise Fail('too many separate things')
+            raise Fail('too many separate things', 'limit')
         for q in t.leaves():
             self.sound(q)
             self.points += len(q.flat()[0])
@@ -635,7 +723,7 @@ class Run:
     def make_claim(self, thing, relation, other=None, **limits):
         self.claims.append(Claim(self.line, thing, relation, other, limits))
         if len(self.claims) > self.limits['things']:
-            raise Fail('too many claims')
+            raise Fail('too many claims', 'limit')
 
     def make_use(self, file):
         wants('use', 'file', file, 'word')
@@ -645,14 +733,16 @@ class Run:
             raise Fail(f'there is no file {file} in this folder')
         if found in self.trail or len(self.trail) > 20:
             raise Fail(f'{file} uses itself')
-        text = open(found).read()
+        text = Path(found).read_text(encoding='utf-8')
         scope, line, kept = Scope(), self.line, self.trail
         self.trail = (*self.trail, found)
         self.frames.append([])
         try:
-            self.body(self.first_read(parse(text)), scope)
+            self.body(self.read(text), scope)
         except Fail as e:
-            e.where = [*getattr(e, 'where', []), (self.line, file)]
+            if e.source is None:
+                e.source, e.file = text, os.path.relpath(found, os.path.realpath(self.folder))
+            e.trail.append((file, line))
             self.line = line
             raise
         self.line, self.trail = line, kept
@@ -871,7 +961,7 @@ class Run:
             self.sound(q)
         if not changed:
             far = f'; the nearest point is {nearest(things, spot):.0f} mm away' if spot is not None else ''
-            raise Fail(f'{op} changed nothing on {things[0].path()}{far}')
+            raise Fail(f'{op} changed nothing on {things[0].path()}{far}', 'no-effect')
         if spot is not None and changed < 8:
             self.notes.append((self.line, things[0].path(), f'{op} moved only {changed} points; give the thing a smaller step there'))
 
@@ -933,7 +1023,7 @@ class Run:
         self.tick(None, len(v))
         new, bent, facts = press.press([(np.asarray(q.part[0], float), q.part[1]) for q in leaves], made, many, room, link, steps)
         if facts['moved'] < 1e-3:
-            raise Fail('press changed nothing; the tool never reached the sheet')
+            raise Fail('press changed nothing; the tool never reached the sheet', 'no-effect')
         self.carry(carry, v, np.vstack(new))
         for q, p, b in zip(leaves, new, bent):
             _, f, *more = q.part
@@ -1094,7 +1184,7 @@ class Run:
             self.sound(q)
             hits += 1
         if not hits:
-            raise Fail(f'cut changed nothing on {things[0].path()}')
+            raise Fail(f'cut changed nothing on {things[0].path()}', 'no-effect')
         return owner
 
     def do_mark(self, owner, things, name, at, facing=(0, 0, 1), up=None):
@@ -1146,25 +1236,26 @@ class Scope:
     def __getitem__(self, k):
         return self.own[k] if k in self.own else self.up[k]
 
-
-def fit(name, f, args, named):
-    try:
-        inspect.signature(f).bind(*args, **named)
-    except TypeError as e:
-        raise Fail(f'{name}: {e}') from None
-    except ValueError:
-        pass
-    return f(*args, **named)
+    def names(self):
+        return [*self.own, *(self.up.names() if self.up is not None else [])]
 
 
 def parse(text):
     if len(text) > 200_000_000:
-        raise Fail('the text is too long')
+        raise Fail('the text is too long', 'limit')
     try:
         return ast.parse(text).body
     except SyntaxError as e:
-        f = Fail(f'cannot read this line: {e.msg}')
-        f.at = e.lineno or 0
+        reason = e.msg
+        for theirs, ours in PLAIN:
+            reason = reason.replace(theirs, ours)
+        f = Fail(f'cannot read this line: {reason}', 'unreadable')
+        line = e.lineno or 1
+        f.node = ast.Pass(lineno=line)
+        if e.offset and e.offset > 0:
+            here = text.splitlines()[line - 1] if line <= len(text.splitlines()) else ''
+            start = len(here[:e.offset - 1].encode())
+            f.node = ast.Pass(lineno=line, col_offset=start, end_lineno=line, end_col_offset=max(start, len(here.encode())))
         raise f from None
     except (MemoryError, RecursionError, ValueError):
-        raise Fail('the text is nested too deeply or is not plain text') from None
+        raise Fail('the text is nested too deeply or is not plain text', 'limit') from None

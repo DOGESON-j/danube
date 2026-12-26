@@ -17,7 +17,7 @@ def touching(tris, owner, low, cell, count):
     codes = []
     span = np.ceil((tris.max((0, 1)) - low) / cell).astype(np.int64) + 3
     if float(np.prod(span.astype(float))) * count > 9e18:
-        raise ValueError('the scene is too large for the contact check')
+        raise shapes.Impossible('the scene is too large for the contact check')
     for rows, p in samples(tris, cell):
         c = np.floor((p - low) / cell).astype(np.int64) + 1
         code = ((c[..., 0] * span[1] + c[..., 1]) * span[2] + c[..., 2]) * count + owner[rows][:, None]

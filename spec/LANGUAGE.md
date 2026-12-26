@@ -10,7 +10,27 @@ A Danube file is UTF-8 text ending in `.danube`. Its grammar is a subset of Pyth
 
 **Expressions:** numbers, words in quotes, `True`, `False`, `None`, lists, tuples, tables (`{}`), arithmetic (`+ - * / // % **`), comparison (`< <= > >= == !=`), `and`, `or`, `not`, `a if test else b`, `lambda`, list comprehensions, indexing, slices without a step, `*` to spread a list, calls, and `.name`.
 
-Everything else in Python is refused with a message naming the line. A name that is already a Danube word cannot be reused.
+Everything else in Python is refused. A name that is already a Danube word cannot be reused.
+
+### Mistakes
+
+A program with a mistake makes nothing. The whole text is read before any of it runs, so every mistake that can be seen without running is reported at once. A mistake that only running can show is reported when it is met, and ends the run.
+
+A mistake has a **kind**, a text, and the exact part of the program it is about: line, column, end line, end column and that piece of text. Lines and columns count from 1, and columns count characters. The end is the place just after the last character. When it applies, a mistake also has the `setting`, what was `wanted`, what it `got`, known names `near` it, the `file`, and the `trail` of calls that led there.
+
+| Kind | Means |
+|---|---|
+| `unreadable` | the text does not follow the grammar |
+| `not-danube` | it is Python, but not Danube |
+| `misplaced` | `return`, `break` or `continue` in the wrong place |
+| `unknown-name`, `unknown-word`, `unknown-setting` | nothing has that name |
+| `taken-name` | the name is already a Danube word |
+| `missing-setting`, `too-many-settings`, `given-twice` | a call does not fit what it calls |
+| `wrong-value`, `out-of-range` | a value of the wrong sort, or a place that does not exist |
+| `impossible` | the shape or number asked for cannot exist |
+| `no-effect` | a word would have changed nothing |
+| `limit` | the run passed a limit; see section 10 |
+| `refused` | any other rule; the text says which |
 
 ## 2. Space
 

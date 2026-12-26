@@ -5,7 +5,10 @@ from . import shapes
 
 
 class Fail(Exception):
-    pass
+    def __init__(self, text, kind='refused', **facts):
+        super().__init__(text)
+        self.kind, self.facts, self.trail = kind, facts, []
+        self.node = self.file = self.source = None
 
 
 SIDES = {'top': (0, 0, 1), 'bottom': (0, 0, -1), 'right': (1, 0, 0), 'left': (-1, 0, 0), 'front': (0, 1, 0), 'back': (0, -1, 0)}
