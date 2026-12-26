@@ -109,15 +109,32 @@ def test_a_wall_made_twice_is_found():
 
 def test_steps_that_do_nothing_are_refused():
     rod = 'a = sweep([(0, 0, 0), (0, 0, 100)], radius=10, step=5)\n'
-    refuse(rod + 'a.push((0, 500, 0), 20, 5)', 'line 2', 'changed nothing', 'mm away')
+    refuse(rod + 'a.push((0, 500, 0), 20, 5, edge=1)', 'line 2', 'changed nothing', 'mm away')
     refuse(rod + 'a.swell(0)', 'changed nothing')
-    build(rod + 'a.push((10, 0, 50), 20, 5)')
+    build(rod + 'a.push((10, 0, 50), 20, 5, edge=1)')
+
+
+def test_shape_values_are_never_filled_in():
+    stem = 's = sweep([(0, 0, 0), (0, 0, 100)], radius=10, step=5)\nbit = lathe([(0, 0), (2, 0), (2, 5), (0, 5)])\n'
+    refuse(stem + 's.push((10, 0, 50), 20, 5)', 'line 3', 'push needs edge=;')
+    refuse(stem + 'scatter(bit, along=s, count=3)', 'line 3', 'scatter needs sink=, turn=, angle=;')
+    refuse(stem + 'scatter(bit, along=s, count=3, turn=90, angle=60, sink=1, wobble=5)', 'scatter needs seed=;')
+    refuse(stem + 'scatter(bit, along=s, count=3, turn=90, angle=60, sink=1, size=(1, 2))', 'scatter needs seed=;')
+    refuse(stem + 'scatter(bit, over=s, count=3)', 'scatter needs sink=, seed=;')
+    refuse(stem + 'scatter(bit, over=s, count=3, sink=0, seed=1, toward=(1, 0, 0))', 'scatter needs within=;')
+
+
+def test_only_the_values_that_matter_are_asked_for():
+    stem = 's = sweep([(0, 0, 0), (0, 0, 100)], radius=10, step=5)\nbit = lathe([(0, 0), (2, 0), (2, 5), (0, 5)])\n'
+    build(stem + 'scatter(bit, along=s, count=3, turn=0, angle=0, sink=0)')
+    build(stem + 'scatter(bit, over=s, count=3, sink=0, seed=0)')
+    build(stem + 'scatter(bit, over=s, count=3, sink=0, seed=1, toward=(1, 0, 0), within=45)')
 
 
 def test_push_follows_the_surface():
     rod = 'a = sweep([(0, 0, 0), (0, 0, 100)], radius=10, step=1)\n'
     for x, y in ((10, 0), (-10, 0), (0, 10), (0, -10)):
-        v = build(rod + f'a.push(({x}, {y}, 50), 8, 5)').meshes()['a'][0]
+        v = build(rod + f'a.push(({x}, {y}, 50), 8, 5, edge=1)').meshes()['a'][0]
         assert abs((v @ np.array([x, y, 0]) / 10).max() - 15) < .3
 
 
@@ -281,7 +298,7 @@ def test_bad_text_is_refused():
     refuse('return 3')
     refuse('while True:\n    pass\nfloor = 3', 'line 3', 'already a Danube word')
     refuse('while True:\n    pass\na = missing', 'line 3', 'not known')
-    refuse('a = lathe([(0, 0), (1, 0), (1, 1)])\ndef f():\n    a.push((9, 9, 9), 1, 1)\nf()', 'line 3', 'in f', 'line 4')
+    refuse('a = lathe([(0, 0), (1, 0), (1, 1)])\ndef f():\n    a.push((9, 9, 9), 1, 1, edge=1)\nf()', 'line 3', 'in f', 'line 4')
 
 
 def test_random_damage_never_escapes():

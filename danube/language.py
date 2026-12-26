@@ -51,6 +51,12 @@ def wants(op, name, x, kind):
     return x
 
 
+def stated(op, **values):
+    missing = [f'{name}=' for name, value in values.items() if value is None]
+    if missing:
+        raise Fail(f'{op} needs {", ".join(missing)}; Danube does not choose a value for you')
+
+
 class Def:
     def __init__(self, name, args, body, scope, single):
         self.name, self.body, self.scope, self.single = name, body, scope, single
@@ -747,10 +753,12 @@ class Run:
         out = shapes.rough(np.column_stack([k.ravel() for k in flat]), wants('noise', 'size', size, 'size'))
         return simple(out[0]) if flat[0].ndim == 0 else out
 
-    def make_scatter(self, thing, along=None, over=None, count=None, start=0.0, end=1.0, turn=137.5, angle=60, size=1, sink=1, seed=1, spacing=0, toward=None, within=60, wobble=0):
+    def make_scatter(self, thing, along=None, over=None, count=None, start=0.0, end=1.0, turn=None, angle=None, size=1, sink=None, seed=None, spacing=0, toward=None, within=None, wobble=0):
         wants('scatter', 'count', count, 'whole')
         if (along is None) == (over is None):
             raise Fail('scatter needs either along= or over=')
+        chosen = over is not None or bool(wobble) or isinstance(size, tuple)
+        stated('scatter', sink=sink, **({'turn': turn, 'angle': angle} if along is not None else {}), **({'seed': seed} if chosen else {}), **({'within': within} if toward is not None else {}))
         host = along if along is not None else over
         if not isinstance(host, Thing):
             raise Fail('scatter goes along or over a thing')
@@ -867,7 +875,8 @@ class Run:
         if spot is not None and changed < 8:
             self.notes.append((self.line, things[0].path(), f'{op} moved only {changed} points; give the thing a smaller step there'))
 
-    def do_push(self, owner, things, at, size, amount, toward=None, edge=1, rough=0):
+    def do_push(self, owner, things, at, size, amount, toward=None, edge=None, rough=0):
+        stated('push', edge=edge)
         path = np.array(at if isinstance(at, list) else [wants('push', 'at', at, 'point3')], float)
         if isinstance(at, list):
             wants('push', 'at', at, 'points3')

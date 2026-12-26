@@ -14,7 +14,6 @@ If claims do not help, they change or go.
 
 ## 2. Finish the core
 
-- Remove the hidden defaults in `scatter` and `push`.
 - Let a program state its own scale, error, limits and seed.
 - Move `press` out of the core and into a library.
 - A smaller core, with libraries written in Danube on top.

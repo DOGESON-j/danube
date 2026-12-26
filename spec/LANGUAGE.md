@@ -24,6 +24,8 @@ A **thing** is a mesh, or a group of things. Making one adds it to the result. A
 
 A `def` that makes things gives back a group holding all of them, unless it returns something else. Parts are reached by name (`car.wheel`), by index from 0 (`row[0]`) or by count from 1 (`row.item(1)`).
 
+Giving a thing a second name does not copy it. After `b = a`, moving `b` moves `a`, because both names mean the same thing. `copy()` makes a separate one.
+
 A thing that is attached to another moves with it. A thing that is removed cannot be used again.
 
 ### Places
@@ -69,6 +71,13 @@ A **place** is a point on a thing with a direction. Every thing has `top`, `bott
 These act on all chosen parts when used on several (`row.items(2, 4).move(...)`).
 
 A word that would change nothing is refused, because the writer believed it would do something.
+
+`scatter` and `push` do not fill in values that shape the result:
+
+- `push` needs `edge`, from just above 0 (steep) to 1 (soft).
+- `scatter` needs `sink`. Along a sweep it also needs `turn` and `angle`.
+- `scatter` needs `seed` whenever chance is involved: over a surface, with `wobble`, or with a range for `size`.
+- `scatter` needs `within` when `toward` is given.
 
 ## 6. Words that measure
 
@@ -126,7 +135,6 @@ A run stops with a message when it passes a limit on steps, points, nesting, lis
 
 These are choices we do not think are right yet. They are listed so nobody mistakes them for principles.
 
-- **Hidden defaults.** `scatter` turns by 137.5 degrees, leans by 60 and sinks by 1 unless told otherwise; `push` has a soft edge. The writer never said so, which goes against the first idea of the language.
 - **A default error of 0.1** suits millimetres and nothing else.
 - **`press` knows about steel.** It does not belong in the core.
 - **Limits and detail live outside the program,** so the text alone does not fully fix the result.
