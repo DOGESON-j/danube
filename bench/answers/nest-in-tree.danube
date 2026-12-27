@@ -1,0 +1,5 @@
+trunk = sweep([(0, 0, 0), (0, 0, 1000)], radius=50)
+branch = sweep([(45, 0, 500), (450, 0, 700)], radius=20)
+nest = lathe([(0, 0), (30, 0), (60, 40), (52, 40), (26, 8), (0, 8)])
+nest.move((300, 0, 665))
+egg = surface(lambda u, v: (300 + 20*cos(u)*sin(v), 0 + 20*sin(u)*sin(v), 695 + 20*cos(v)), u=(0, 2*pi), v=(0, pi))

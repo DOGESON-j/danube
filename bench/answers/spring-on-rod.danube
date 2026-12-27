@@ -1,0 +1,2 @@
+rod = sweep([(0, 0, 0), (0, 0, 110)], radius=8)
+spring = sweep([(13*cos(2*pi*i/16), 13*sin(2*pi*i/16), 15 + 75*i/80) for i in range(81)], radius=2)

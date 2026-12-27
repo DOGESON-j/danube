@@ -1,0 +1,2 @@
+one = sweep([(45*cos(2*pi*i/32), 25*sin(2*pi*i/32), 0) for i in range(32)], radius=5, closed=True)
+two = sweep([(77 + 45*cos(2*pi*i/32), 0, 25*sin(2*pi*i/32)) for i in range(32)], radius=5, closed=True)

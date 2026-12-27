@@ -1,0 +1,5 @@
+plate = sweep([(0, 0, -10), (0, 0, 0)], outline=[(-140.0, -100.0), (140.0, -100.0), (140.0, 100.0), (-140.0, 100.0)], smooth=False)
+ball = surface(lambda u, v: (0 + 30*cos(u)*sin(v), 0 + 30*sin(u)*sin(v), 31 + 30*cos(v)), u=(0, 2*pi), v=(0, pi))
+both = group(plate, ball)
+both.move(turn=20, axis="y", about=(0, 0, 0))
+pin = sweep([(10.6, 45, 40), (10.6, 45, 140)], radius=4)

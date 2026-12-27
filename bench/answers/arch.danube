@@ -1,0 +1,4 @@
+left_pillar = sweep([(-170, 0, 0), (-170, 0, 300)], outline=[(-30.0, -30.0), (30.0, -30.0), (30.0, 30.0), (-30.0, 30.0)], smooth=False)
+right_pillar = sweep([(170, 0, 0), (170, 0, 300)], outline=[(-30.0, -30.0), (30.0, -30.0), (30.0, 30.0), (-30.0, 30.0)], smooth=False)
+arch = sweep([(170*cos(pi*i/12), 0, 300 + 130*sin(pi*i/12)) for i in range(13)], radius=15)
+ball = surface(lambda u, v: (0 + 50*cos(u)*sin(v), 0 + 50*sin(u)*sin(v), 330 + 50*cos(v)), u=(0, 2*pi), v=(0, pi))

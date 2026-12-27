@@ -1,0 +1,5 @@
+pipe1 = sweep([(-50, 0, 0), (-50, 0, 220)], radius=30)
+pipe2 = sweep([(60, 0, 0), (60, 0, 220)], radius=20)
+right = [(60 + 29*cos(a), 29*sin(a), 100) for a in [-pi/2 + pi*i/12 for i in range(13)]]
+left = [(-50 + 38*cos(a), 38*sin(a), 100) for a in [pi/2 + pi*i/12 for i in range(13)]]
+cable = sweep(right + left, radius=3, closed=True)

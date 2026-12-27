@@ -1,0 +1,2 @@
+shell = surface(lambda u, v: (0 + 100*cos(u)*sin(v), 0 + 60*sin(u)*sin(v), 0 + 60*cos(v)), u=(0, 2*pi), v=(0, pi))
+pearl = surface(lambda u, v: (0 + 15*cos(u)*sin(v), 0 + 15*sin(u)*sin(v), 38 + 15*cos(v)), u=(0, 2*pi), v=(0, pi))

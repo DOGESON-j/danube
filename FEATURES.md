@@ -9,3 +9,4 @@
 | F5 | Command | `danube/__main__.py` | `tests/test_command.py` |
 | F6 | Documents | `README.md`, `spec/LANGUAGE.md` | `tests/test_documents.py` |
 | F7 | Reports | `danube/report.py`, `danube report` | `tests/test_report.py` |
+| F8 | Feedback benchmark | `bench/README.md`, `bench/run.py`, `bench/score.py` | `tests/test_bench.py` |

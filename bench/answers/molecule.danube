@@ -1,0 +1,5 @@
+centre = surface(lambda u, v: (0 + 40*cos(u)*sin(v), 0 + 40*sin(u)*sin(v), 0 + 40*cos(v)), u=(0, 2*pi), v=(0, pi))
+left = surface(lambda u, v: (-68 + 25*cos(u)*sin(v), 0 + 25*sin(u)*sin(v), -57 + 25*cos(v)), u=(0, 2*pi), v=(0, pi))
+right = surface(lambda u, v: (68 + 25*cos(u)*sin(v), 0 + 25*sin(u)*sin(v), -57 + 25*cos(v)), u=(0, 2*pi), v=(0, pi))
+bond_left = sweep([(-30, 0, -22.5), (-53, 0, -42)], radius=6)
+bond_right = sweep([(30, 0, -22.5), (53, 0, -42)], radius=6)

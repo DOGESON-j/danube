@@ -1,0 +1,2 @@
+slab = sweep([(0, 0, 0), (0, 0, 20)], outline=[(-150.0, -100.0), (150.0, -100.0), (150.0, 100.0), (-150.0, 100.0)], smooth=False)
+ball = surface(lambda u, v: (0 + 30*cos(u)*sin(v), 0 + 30*sin(u)*sin(v), 51 + 30*cos(v)), u=(0, 2*pi), v=(0, pi))

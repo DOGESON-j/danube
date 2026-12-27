@@ -1,0 +1,4 @@
+planet = surface(lambda u, v: (0 + 100*cos(u)*sin(v), 0 + 100*sin(u)*sin(v), 0 + 100*cos(v)), u=(0, 2*pi), v=(0, pi))
+ring = lathe([(120, -2), (160, -2), (160, 2), (120, 2), (120, -2)])
+ring.move(turn=20, axis="y", about=(0, 0, 0))
+moon = surface(lambda u, v: (208 + 20*cos(u)*sin(v), 0 + 20*sin(u)*sin(v), -60 + 20*cos(v)), u=(0, 2*pi), v=(0, pi))

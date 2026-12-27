@@ -1,0 +1,4 @@
+post = sweep([(0, 0, -95), (0, 0, 95)], radius=10)
+ring = sweep([(17*cos(2*pi*i/24), 17*sin(2*pi*i/24), 0) for i in range(24)], radius=3, closed=True)
+both = group(post, ring)
+both.move(turn=25, axis="y", about=(0, 0, 0))

@@ -1,0 +1,2 @@
+rod = sweep([(0, 0, 0), (0, 0, 70)], radius=8)
+ring = sweep([(10.8*cos(2*pi*i/24), 10.8*sin(2*pi*i/24), 35) for i in range(24)], radius=1.2, closed=True)

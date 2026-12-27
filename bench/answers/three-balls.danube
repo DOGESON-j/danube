@@ -1,0 +1,4 @@
+a = surface(lambda u, v: (0 + 30*cos(u)*sin(v), 0 + 30*sin(u)*sin(v), 0 + 30*cos(v)), u=(0, 2*pi), v=(0, pi))
+b = surface(lambda u, v: (72 + 40*cos(u)*sin(v), 0 + 40*sin(u)*sin(v), 0 + 40*cos(v)), u=(0, 2*pi), v=(0, pi))
+x = (82**2 - 92**2 + 72**2)/(2*72)
+c = surface(lambda u, v: (x + 50*cos(u)*sin(v), sqrt(82**2 - x**2) + 50*sin(u)*sin(v), 0 + 50*cos(v)), u=(0, 2*pi), v=(0, pi))
