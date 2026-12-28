@@ -2,7 +2,7 @@
 
 Danube can check a program's claims about size, gap and position. This benchmark asks if telling a model the answers helps it get a shape right, and if the full answer helps more than a plain true or false.
 
-These rules, the 16 tasks and the scoring were fixed before any model was run on the 16 tasks. The result is published whichever way it comes out.
+These rules, the 16 tasks and the scoring were fixed before any model was run on the 16 tasks. The result is published whichever way it comes out: [it did not help this model](results/README.md).
 
 ## The three conditions
 
