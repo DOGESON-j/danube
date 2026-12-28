@@ -56,7 +56,7 @@ A **place** is a point on a thing with a direction. Every thing has `top`, `bott
 
 | Word | Makes |
 |---|---|
-| `sweep(path, outline or radius, error, step, ring, scale, twist, smooth, closed)` | an outline carried along a path |
+| `sweep(path, outline or radius, error, step, ring, scale, twist, smooth, closed)` | an outline carried along a path. Unless it is a ring or open, its ends are filled inside the outline, which may have notches but may not cross itself |
 | `lathe(profile, sides, error, step)` | a profile of `(distance, height)` points turned around z |
 | `surface(form, u, v, error, step, ring, thickness)` | a formula of two numbers, or a skin through a list of curves |
 | `solid(inside, low, high, cell, error)` | the region where a formula of `x, y, z` is below zero |
@@ -110,7 +110,7 @@ A word that would change nothing is refused, because the writer believed it woul
 - Working with rules: `slope`, `solve`, `area`.
 - Variation: `vary(low, high, seed...)`, `noise(x, y, z, size)`. Both always give the same answer for the same input. There is no unseeded randomness.
 - Blending: `mix`, `clamp`, `where`.
-- Ordinary functions: `sin`, `cos`, `tan`, `asin`, `acos`, `atan2`, `sinh`, `cosh`, `tanh`, `exp`, `log`, `sqrt`, `hypot`, `floor`, `ceil`, `round`, `sign`, `abs`, `min`, `max`, `radians`, `degrees`, and the number `pi`.
+- Ordinary functions: `sin`, `cos`, `tan`, `asin`, `acos`, `atan2`, `sinh`, `cosh`, `tanh`, `exp`, `log`, `sqrt`, `hypot`, `floor`, `ceil`, `round`, `sign`, `abs`, `min`, `max`, `radians`, `degrees`, and the number `pi`. `hypot` takes two or more values.
 - Lists: `len`, `sum`, `sorted`, `reversed`, `range`, `zip`, `enumerate`, `list`, `tuple`, `int`, `float`.
 
 ## 8. Claims

@@ -124,13 +124,24 @@ class Run:
         self.words = {n[5:]: getattr(self, n) for n in dir(self) if n.startswith('make_')}
         self.verbs = {n[3:]: getattr(self, n) for n in dir(self) if n.startswith('do_')}
         self.words.update({k: self.lift(f) for k, f in {'sin': np.sin, 'cos': np.cos, 'tan': np.tan, 'exp': np.exp, 'log': np.log, 'sqrt': np.sqrt, 'atan2': np.arctan2,
-                                                      'asin': np.arcsin, 'acos': np.arccos, 'floor': np.floor, 'ceil': np.ceil, 'hypot': np.hypot, 'sinh': np.sinh, 'cosh': np.cosh, 'tanh': np.tanh, 'sign': np.sign, 'radians': np.radians,
+                                                      'asin': np.arcsin, 'acos': np.arccos, 'floor': np.floor, 'ceil': np.ceil, 'sinh': np.sinh, 'cosh': np.cosh, 'tanh': np.tanh, 'sign': np.sign, 'radians': np.radians,
                                                       'degrees': np.degrees, 'abs': np.abs, 'where': np.where}.items()})
-        self.words.update(min=self.least, max=self.most, round=lambda x, n=0: round(x, n), len=len, sum=sum, sorted=sorted, int=int, float=float, reversed=lambda x: list(x)[::-1],
+        self.words.update(hypot=self.far, min=self.least, max=self.most, round=lambda x, n=0: round(x, n), len=len, sum=sum, sorted=sorted, int=int, float=float, reversed=lambda x: list(x)[::-1],
                           range=self.range, zip=lambda *a: [tuple(p) for p in zip(*a)], enumerate=lambda a: [tuple(p) for p in enumerate(a)], list=list, tuple=tuple)
 
     def lift(self, f):
-        return lambda *a: simple(f(*a)) if not any(isinstance(x, np.ndarray) for x in a) else f(*a)
+        many = getattr(f, 'nin', 3)
+
+        def lifted(*a):
+            if len(a) != many:
+                raise Fail(f'this needs {many} value{"s" if many > 1 else ""}, not {len(a)}', 'too-many-settings' if len(a) > many else 'missing-setting')
+            return f(*a) if any(isinstance(x, np.ndarray) for x in a) else simple(f(*a))
+        return lifted
+
+    def far(self, *a):
+        if len(a) < 2:
+            raise Fail('hypot needs 2 or more values', 'missing-setting')
+        return self.fold(self.lift(np.hypot), a)
 
     def least(self, *a):
         a = a[0] if len(a) == 1 else a

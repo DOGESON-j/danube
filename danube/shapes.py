@@ -418,7 +418,8 @@ def sweep(path, outline, error, step, room, ring=False, scale=None, twist=0, smo
     f = [tuple(q) for q in grid(n, m, ring, closed).tolist()]
     if not closed:
         return v, f, (n, m)
-    ends = [] if ring else [tuple(range(m)), tuple(range((n - 1) * m, n * m))[::-1]]
+    end = [] if ring else filled(o)
+    ends = end + [tuple((n - 1) * m + i for i in q[::-1]) for q in end]
     v, f = outward(v, f + ends)
     return v, f, (n, m)
 
@@ -625,6 +626,35 @@ def clip(flat, poly):
             if idle > 2 * n:
                 raise Impossible('the cut edge crosses itself, so it cannot be filled')
     return out + [tuple(poly)]
+
+
+def convex(p):
+    way = np.roll(p, -1, 0) - p
+    way = way[np.abs(way).max(1) > 0]
+    after = np.roll(way, -1, 0)
+    bend = np.arctan2(way[:, 0] * after[:, 1] - way[:, 1] * after[:, 0], (way * after).sum(1))
+    return not ((bend > 1e-9).any() and (bend < -1e-9).any()) and abs(bend.sum()) < 3 * math.pi
+
+
+def crosses(p):
+    q = np.roll(p, -1, 0)
+    for i in range(len(p) - 2):
+        a, b, c, d = p[i], q[i], p[i + 2:], q[i + 2:]
+        if ((turn(a, b, c) * turn(a, b, d) < -1e-24) & (turn(c, d, a) * turn(c, d, b) < -1e-24)).any():
+            return True
+    return False
+
+
+def filled(outline):
+    if convex(outline):
+        return [tuple(range(len(outline)))]
+    p = (outline - outline.min(0)) / np.ptp(outline, axis=0).max()
+    if crosses(p):
+        raise Impossible('the outline crosses itself, so its ends cannot be filled')
+    q = np.roll(p, -1, 0)
+    ahead = (p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]).sum() > 0
+    around = range(len(p)) if ahead else range(len(p))[::-1]
+    return [t if ahead else t[::-1] for t in clip(p, around)]
 
 
 def edges_of(faces):

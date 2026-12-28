@@ -5,6 +5,7 @@ import re
 import tempfile
 from pathlib import Path
 import numpy as np
+import pytest
 from danube import DanubeError, build, shapes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -356,3 +357,15 @@ def test_press_is_still_when_the_tool_stops():
     held = np.where((v[:, :1] < 1) | (v[:, :1] > 199), 0., 1e4) * np.ones(3)
     _, _, facts = press.press([(v, f)], [([(100, 40, 70)], (0, -35, 0), 25)], np.full(len(v), 1.), held, 0, 5000)
     assert facts['stretch'] < .01 and facts['speed'] < 500, facts
+
+
+def test_hypot_measures_through_all_its_values():
+    v = build('t = solid(lambda x, y, z: hypot(x, y, z) - 5, (-6, -6, -6), (6, 6, 6), 1, error=0.01)', HERE).meshes()['t'][0]
+    assert np.allclose(np.linalg.norm(v, axis=1), 5, atol=.02)
+    assert np.allclose(build('t = sweep([(0, 0, 0), (0, 0, hypot(2, 3, 6))], radius=1)', HERE).things[0].box()[1][2], 7)
+
+
+@pytest.mark.parametrize('call', ['sin(x, y)', 'atan2(x, y, z)', 'hypot(x)', 'atan2(x)'])
+def test_a_function_is_refused_the_wrong_number_of_values(call):
+    with pytest.raises(DanubeError, match='needs'):
+        build(f't = solid(lambda x, y, z: hypot(hypot(x, y), z) - 5 + 0*{call}, (-6, -6, -6), (6, 6, 6), 1)', HERE)
